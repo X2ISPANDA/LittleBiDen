@@ -1,0 +1,47 @@
+# 小壁登（LittleBiDen）
+
+一款用 [viva](https://github.com/vivaui/viva)（Go 原生 GPU 界面，无 WebView）编写的 Windows 10/11 x64 壁纸应用。软件本体与壁纸源分离：壁纸源以「源包」（`pack.json`）形式托管在独立的 [LittleBiDen-Source](https://github.com/X2ISPANDA/LittleBiDen-Source) 仓库或任意 HTTPS 静态地址，通过订阅引入。
+
+## 下载与运行
+
+- 在 [Releases](https://github.com/X2ISPANDA/LittleBiDen/releases) 下载最新 Windows 压缩包，解压后运行 `littleBiden.exe` 即可（免安装）。
+- 首次启动为空状态，可在主页选择：
+  - **订阅官方源**：一键订阅 [LittleBiDen-Source](https://github.com/X2ISPANDA/LittleBiDen-Source) 的官方 `pack.json`；
+  - **导入源包文件…**：选择本地源包 JSON（仓库自带的示例见 [`examples/pack.json`](examples/pack.json)）；
+  - **添加自定义源**：手动填写图片直链或 JSON API。
+- 数据默认保存在 `%APPDATA%\littleBiden\`，可用命令行参数 `--data-dir <路径>` 覆盖。
+
+> 未做代码签名，首次运行可能触发 Windows SmartScreen 提示（选择“更多信息 → 仍要运行”）。v0.1 不包含自动更新，也不读取旧版 WallpaperChanger 的数据。
+
+## 功能
+
+- 左侧导航的主页 / 收藏 / 设置；壁纸舞台与壁纸源卡片网格
+- 取图方式：选中源、按分组随机、全部随机；支持 `direct` 直链与 `json` 路径解析
+- 源包：导入本地源包文件、导出「我的源」为源包、订阅 GitHub 仓库或 raw 地址、官方源一键订阅
+- 托盘「立即换一张」、定时自动更换、开机自启、单实例、失败时通知
+- 收藏夹管理、壁纸缓存目录与收藏目录设置
+- 简体中文 / 繁體中文 / English（可跟随系统），深色 / 浅色主题，NSFW 源默认隐藏
+
+## 从源码构建
+
+需要 Go 1.27+ 与 viva v0.7.1（通过 `go tool viva` 使用）：
+
+```sh
+go tool viva dev .       # 开发运行（热重载）
+go test ./...            # 无窗口测试
+go tool viva build       # 发布构建 → build/littleBiden.exe
+go tool viva package --target windows --format zip   # 打包 Windows zip → build/
+```
+
+## 文档
+
+- [源包规范（Source Pack v1）](docs/source-pack-format.md)
+- [源包 JSON Schema](docs/source-pack.schema.json)
+- [功能文档与新项目结构大纲](docs/功能文档与新项目结构大纲.md)
+- [示例源包](examples/pack.json)
+- 官方源仓库：[X2ISPANDA/LittleBiDen-Source](https://github.com/X2ISPANDA/LittleBiDen-Source)
+
+## 许可证
+
+- 软件本体：[Apache-2.0](LICENSE)
+- 官方源仓库中的源包内容与文档：CC0-1.0
