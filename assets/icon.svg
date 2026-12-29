@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- 小壁登 littleBiden 应用图标（致敬 Windows 老版照片查看器：白边照片 + 蓝色相角） -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3E8DE3"/>
+      <stop offset="0.55" stop-color="#74B9F2"/>
+      <stop offset="1" stop-color="#C3E6FF"/>
+    </linearGradient>
+    <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3E9BE6"/>
+      <stop offset="1" stop-color="#1B5CA9"/>
+    </linearGradient>
+    <clipPath id="aperture">
+      <rect x="228" y="272" width="568" height="480" rx="26"/>
+    </clipPath>
+  </defs>
+
+  <!-- 圆角方形底 -->
+  <rect x="0" y="0" width="1024" height="1024" rx="232" fill="#E8F1FB"/>
+
+  <!-- 照片白边投影与白边 -->
+  <rect x="170" y="228" width="684" height="596" rx="44" fill="#1B4F9C" opacity="0.10"/>
+  <rect x="170" y="214" width="684" height="596" rx="44" fill="#FFFFFF"/>
+
+  <!-- 相片画面 -->
+  <g clip-path="url(#aperture)">
+    <!-- 天空 -->
+    <rect x="228" y="272" width="568" height="328" fill="url(#sky)"/>
+
+    <!-- 云 -->
+    <g fill="#FFFFFF" opacity="0.92">
+      <circle cx="604" cy="356" r="36"/>
+      <circle cx="648" cy="334" r="48"/>
+      <circle cx="694" cy="350" r="40"/>
+      <circle cx="728" cy="364" r="28"/>
+      <rect x="580" y="356" width="172" height="44" rx="22"/>
+    </g>
+    <g fill="#FFFFFF" opacity="0.78">
+      <circle cx="330" cy="424" r="22"/>
+      <circle cx="356" cy="410" r="30"/>
+      <circle cx="386" cy="420" r="24"/>
+      <rect x="312" y="418" width="96" height="30" rx="15"/>
+    </g>
+
+    <!-- 远山 -->
+    <path d="M 500 600 L 640 418 L 780 600 Z" fill="#8FB4DE"/>
+    <path d="M 640 418 L 780 600 L 660 600 Z" fill="#779FCF"/>
+    <path d="M 640 418 L 603 466 L 624 452 L 640 472 L 656 450 L 666 452 Z" fill="#FFFFFF" opacity="0.92"/>
+
+    <!-- 湖面 -->
+    <rect x="228" y="600" width="568" height="152" fill="url(#lake)"/>
+    <g stroke="#BFE2FF" stroke-width="9" stroke-linecap="round" opacity="0.38">
+      <line x1="560" y1="648" x2="690" y2="648"/>
+      <line x1="620" y1="690" x2="760" y2="690"/>
+      <line x1="500" y1="716" x2="590" y2="716"/>
+      <line x1="680" y1="736" x2="740" y2="736"/>
+    </g>
+
+    <!-- 绿色山坡 -->
+    <path d="M 228 566 C 330 512 448 530 540 604 C 488 636 438 696 410 752 L 228 752 Z" fill="#3D9155"/>
+    <path d="M 228 656 C 320 632 392 664 430 706 C 414 722 402 738 396 752 L 228 752 Z" fill="#2F7B48"/>
+  </g>
+
+  <!-- 四角蓝色相角 -->
+  <g fill="#2E6FE0">
+    <polygon points="148,192 354,192 148,398"/>
+    <polygon points="876,192 670,192 876,398"/>
+    <polygon points="148,832 354,832 148,626"/>
+    <polygon points="876,832 670,832 876,626"/>
+  </g>
+</svg>

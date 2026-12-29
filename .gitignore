@@ -1,0 +1,12 @@
+# 构建输出
+/build/
+*.exe
+*.syso
+*.test
+*.out
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "littlebiden-example",
+  "name": "示例壁纸源",
+  "version": "2026.12.29",
+  "description": "小壁登的示例源包：包含直链与 JSON API 两种解析方式，可直接导入或订阅。",
+  "homepage": "https://github.com/X2ISPANDA/LittleBiDen",
+  "license": "CC0-1.0",
+  "updated_at": "2026-12-29",
+  "sources": [
+    {
+      "id": "picsum",
+      "name": "Picsum Photos",
+      "url": "https://picsum.photos/1920/1080",
+      "method": "direct",
+      "group": "风景",
+      "tags": ["风景", "摄影"],
+      "nsfw": false,
+      "description": "随机摄影图片（直链）"
+    },
+    {
+      "id": "wallhaven-nature",
+      "name": "Wallhaven · 自然风光",
+      "url": "https://wallhaven.cc/api/v1/search?q=nature&categories=110&purity=100&sorting=random",
+      "method": "json",
+      "json_path": "data.0.path",
+      "group": "风景",
+      "tags": ["风景"],
+      "nsfw": false,
+      "description": "Wallhaven 自然类随机图（JSON API）"
+    },
+    {
+      "id": "nekos-best-neko",
+      "name": "Nekos.best · 猫娘",
+      "url": "https://nekos.best/api/v2/neko",
+      "method": "json",
+      "json_path": "results.0.url",
+      "group": "二次元",
+      "tags": ["二次元"],
+      "nsfw": false,
+      "description": "随机二次元猫娘图片（JSON API）"
+    }
+  ]
+}

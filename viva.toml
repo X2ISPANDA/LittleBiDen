@@ -1,0 +1,12 @@
+[app]
+name = "小壁登"
+id = "com.x2ispanda.littlebiden"
+version = "0.1.0"
+executable = "littleBiden"
+package = "."
+icon = "assets/icon.png"
+
+[windows]
+publisher = "X2ISPANDA"
+scope = "user"
+url = "https://github.com/X2ISPANDA/LittleBiDen"
