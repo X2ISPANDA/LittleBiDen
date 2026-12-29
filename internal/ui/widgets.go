@@ -182,14 +182,16 @@ func parseDays(s string) (int, bool) {
 	return n, true
 }
 
-// deliverPost 把 fn 投递到窗口线程；没有 Delivery 时直接执行。
-// 投递失败（队列已满或窗口循环已结束）时丢弃并记录日志。
+// deliverPost 把 fn 投递到窗口线程；没有 Delivery 时直接执行并请求重绘。
+// 有 Delivery 时投递本身会唤起重绘；投递失败（队列已满或窗口循环已结束）时
+// 丢弃并记录日志。
 func (a *App) deliverPost(fn func()) {
 	if fn == nil {
 		return
 	}
 	if a.deliver == nil {
 		fn()
+		a.requestRedraw()
 		return
 	}
 	if !a.deliver.Post(fn) {

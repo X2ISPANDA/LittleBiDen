@@ -34,7 +34,7 @@ var iconPNG []byte
 const (
 	// appID 是单实例标识，也是默认数据目录名（%APPDATA%\littleBiden）。
 	appID      = "littleBiden"
-	appVersion = "0.1.3"
+	appVersion = "0.1.4"
 	publisher  = "X2ISPANDA"
 
 	// iconLimit 是运行时保留的窗口/托盘图标边长（像素）；1024 的母图按面积缩小，
@@ -195,11 +195,17 @@ func run(args []string) int {
 
 	runErr := vapp.RunApplication(func(application *vapp.Application) error {
 		appPtr.Store(application)
+		// 窗口自己的 Invalidator 与 Delivery：Invalidate 让非输入路径（点关闭 X、
+		// 后台回调查询/测试进度等）也能立刻请求重绘；投递到窗口 Delivery 的更新
+		// 会自动唤起重绘。两者都属于这一个窗口，不能共用 application.Delivery()。
+		invalidator := new(vapp.Invalidator)
+		delivery := new(vapp.Delivery)
 		a := appui.New(appui.Deps{
 			Controller: ctrl,
 			Platform:   plat,
 			Fetcher:    fetcher,
-			Delivery:   application.Delivery(),
+			Delivery:   delivery,
+			Invalidate: invalidator.Invalidate,
 			Now:        time.Now,
 			Version:    appVersion,
 			Publisher:  publisher,
@@ -218,6 +224,8 @@ func run(args []string) int {
 			MinWidth:       960,
 			MinHeight:      680,
 			Icon:           icon,
+			Invalidator:    invalidator,
+			Delivery:       delivery,
 			OnCloseRequest: func(allow func()) { a.RequestExit(allow) },
 			OnClosed: func() {
 				a.ShutdownUI()

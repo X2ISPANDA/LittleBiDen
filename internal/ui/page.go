@@ -41,6 +41,9 @@ type Deps struct {
 	Platform   platform.Controller
 	Fetcher    *source.Fetcher
 	Delivery   *vapp.Delivery
+	// Invalidate 请求窗口重绘（通常是 vapp.Invalidator.Invalidate），可在任意
+	// goroutine 调用；没有输入事件时改动了界面状态后必须调用它。
+	Invalidate func()
 	Now        func() time.Time
 	SystemLang func() string
 	Version    string
@@ -73,17 +76,18 @@ type favState struct {
 
 // App 是界面模型：页面函数只读它，交互时修改它。
 type App struct {
-	ctl       *core.Controller
-	plat      platform.Controller
-	fetcher   *source.Fetcher
-	deliver   *vapp.Delivery
-	now       func() time.Time
-	sysLang   func() string
-	execPath  func() (string, error)
-	logf      func(string, ...any)
-	version   string
-	publisher string
-	actions   Actions
+	ctl        *core.Controller
+	plat       platform.Controller
+	fetcher    *source.Fetcher
+	deliver    *vapp.Delivery
+	invalidate func()
+	now        func() time.Time
+	sysLang    func() string
+	execPath   func() (string, error)
+	logf       func(string, ...any)
+	version    string
+	publisher  string
+	actions    Actions
 
 	trayAvailable bool
 	theme         gfx.Theme
@@ -126,18 +130,19 @@ func systemLanguage() string {
 // New 构造界面并读取初始状态。
 func New(d Deps) *App {
 	a := &App{
-		ctl:       d.Controller,
-		plat:      d.Platform,
-		fetcher:   d.Fetcher,
-		deliver:   d.Delivery,
-		now:       d.Now,
-		sysLang:   d.SystemLang,
-		execPath:  d.ExecPath,
-		logf:      d.Logf,
-		version:   d.Version,
-		publisher: d.Publisher,
-		theme:     gfx.DarkTheme(),
-		lang:      i18n.ZhCN,
+		ctl:        d.Controller,
+		plat:       d.Platform,
+		fetcher:    d.Fetcher,
+		deliver:    d.Delivery,
+		invalidate: d.Invalidate,
+		now:        d.Now,
+		sysLang:    d.SystemLang,
+		execPath:   d.ExecPath,
+		logf:       d.Logf,
+		version:    d.Version,
+		publisher:  d.Publisher,
+		theme:      gfx.DarkTheme(),
+		lang:       i18n.ZhCN,
 	}
 	if a.now == nil {
 		a.now = time.Now
@@ -195,11 +200,25 @@ func (a *App) SetActions(hideToTray, quit, show func()) {
 }
 
 // SetTrayAvailable 设置托盘是否可用（决定关闭时是否提供"最小化到托盘"）。
-func (a *App) SetTrayAvailable(ok bool) { a.trayAvailable = ok }
+func (a *App) SetTrayAvailable(ok bool) {
+	a.trayAvailable = ok
+	a.requestRedraw()
+}
+
+// requestRedraw 请求窗口重绘。viva 只在有输入事件、Invalidate 或动画时绘制，
+// 因此不是由点击/按键引发、也不是经窗口 Delivery 投递的界面状态改动，改完
+// 必须调用它，否则窗口空闲时会一直停在上一次的画面。
+func (a *App) requestRedraw() {
+	if a.invalidate != nil {
+		a.invalidate()
+	}
+}
 
 // RequestExit 响应窗口关闭请求：弹出三选一确认框，用户选择后经 allow 放行。
+// 点标题栏关闭按钮不会带来任何输入事件，所以这里设置完状态要主动请求重绘。
 func (a *App) RequestExit(allow func()) {
 	a.dlg.exit = exitDialog{open: true, allow: allow}
+	a.requestRedraw()
 }
 
 // DeliverLaunch 把第二实例的启动请求投递到窗口线程。

@@ -143,12 +143,16 @@ func newUIHarness(t *testing.T, prep func(dir string)) *uiHarness {
 	if err != nil {
 		t.Fatalf("controller: %v", err)
 	}
-	del := &vapp.Delivery{}
+	// 与 main.go 相同的接线：窗口自己的 Invalidator 与 Delivery，App 经
+	// Invalidator.Invalidate 请求重绘，后台更新经 Delivery 投递并唤起重绘。
+	inv := new(vapp.Invalidator)
+	del := new(vapp.Delivery)
 	a := New(Deps{
 		Controller: ctl,
 		Platform:   plat,
 		Fetcher:    fetcher,
 		Delivery:   del,
+		Invalidate: inv.Invalidate,
 		Now:        now,
 		SystemLang: func() string { return "zh-CN" },
 		Version:    "0.1.0",
@@ -158,12 +162,13 @@ func newUIHarness(t *testing.T, prep func(dir string)) *uiHarness {
 	})
 	page := ui.NewPage(ui.PageConfig{View: a.Page, Theme: a.Theme()})
 	drv, err := vapp.NewDriver(desktop.Configure(page, vapp.Config{
-		Title:     a.TrayTooltip(),
-		Width:     1100,
-		Height:    840,
-		MinWidth:  960,
-		MinHeight: 680,
-		Delivery:  del,
+		Title:       a.TrayTooltip(),
+		Width:       1100,
+		Height:      840,
+		MinWidth:    960,
+		MinHeight:   680,
+		Invalidator: inv,
+		Delivery:    del,
 	}), nil)
 	if err != nil {
 		ctl.Shutdown()
@@ -1407,4 +1412,47 @@ func TestExitConfirmDialog(t *testing.T) {
 	})
 	h.click("取消")
 	h.wait("exit dialog cancelled without tray", func() bool { return !h.app.dlg.exit.open && allowCalls == 1 })
+}
+
+// 点标题栏的关闭按钮（X）只会走 OnCloseRequest → RequestExit，不带任何输入事件。
+// viva 的窗口空闲时不绘制，所以 RequestExit 必须自己请求重绘：这里只用 Pump
+// （只在收到唤醒时才重绘，不同于总能重绘的 paint）来验证下一帧就出现确认框。
+func TestRequestExitSchedulesRepaintWithoutInput(t *testing.T) {
+	h := newUIHarness(t, nil)
+	h.paint()
+	if err := h.drv.Pump(); err != nil {
+		t.Fatalf("pump: %v", err)
+	}
+	if h.hasText("确认退出") {
+		t.Fatalf("dialog shown before RequestExit\n%s", h.dump())
+	}
+
+	h.app.RequestExit(func() {})
+	if err := h.drv.Pump(); err != nil {
+		t.Fatalf("pump: %v", err)
+	}
+	if !h.hasText("确认退出") || !h.hasHit("退出程序") || !h.hasHit("取消") {
+		t.Fatalf("RequestExit 没有请求重绘：空闲窗口的下一帧里没有退出确认框\n%s", h.dump())
+	}
+}
+
+// 后台 goroutine 经窗口 Delivery 投递的更新（取图进度/完成、源测试结果、第二
+// 实例唤醒等）也必须让空闲窗口自己重绘，而不是等下一次鼠标或键盘事件。
+func TestWindowDeliveryPostSchedulesRepaint(t *testing.T) {
+	h := newUIHarness(t, nil)
+	h.paint()
+	if err := h.drv.Pump(); err != nil {
+		t.Fatalf("pump: %v", err)
+	}
+	if h.hasText("壁纸源订阅") {
+		t.Fatalf("settings content shown before delivery post\n%s", h.dump())
+	}
+
+	h.app.deliverPost(func() { h.app.tab = TabSettings })
+	if err := h.drv.Pump(); err != nil {
+		t.Fatalf("pump: %v", err)
+	}
+	if !h.hasText("壁纸源订阅") {
+		t.Fatalf("Delivery 投递的界面更新没有触发重绘\n%s", h.dump())
+	}
 }
