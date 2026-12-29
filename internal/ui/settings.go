@@ -8,6 +8,7 @@ import (
 	"github.com/X2ISPANDA/LittleBiDen/internal/model"
 	"github.com/X2ISPANDA/LittleBiDen/internal/pack"
 	"github.com/X2ISPANDA/LittleBiDen/internal/store"
+	"github.com/X2ISPANDA/LittleBiDen/internal/ui/icons"
 	vapp "github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
 )
@@ -313,7 +314,7 @@ func (a *App) aboutCard() {
 		ui.Text(a.t("settings.about.version", "v"+a.version)).Muted()
 		ui.Row().Gap(8).Items(ui.Center).Children(func() {
 			ui.Text(a.t("settings.about.author")).Muted()
-			if ui.Button(a.publisher).Link().Clicked() {
+			if ui.Button(a.publisher).Link().Icon(icons.Github).Clicked() {
 				a.openExternalURL("https://github.com/" + a.publisher)
 			}
 		})

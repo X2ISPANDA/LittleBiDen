@@ -4,14 +4,15 @@
 
 ## 下载与运行
 
-- 在 [Releases](https://github.com/X2ISPANDA/LittleBiDen/releases) 下载最新 Windows 压缩包，解压后运行 `littleBiden.exe` 即可（免安装）。
+- 在 [Releases](https://github.com/X2ISPANDA/LittleBiDen/releases) 下载最新的 **Windows 安装包** `littleBiden-<版本>-windows-amd64-setup.exe`，双击按向导安装即可（安装到当前用户目录 `%LOCALAPPDATA%\Programs\小壁登`，无需管理员权限；安装完成后可勾选创建桌面快捷方式，开始菜单会创建快捷方式，可在“设置 → 应用”中卸载）。
+- 也可以下载免安装压缩包 `littleBiden-<版本>-windows-amd64.zip`，解压后直接运行其中的 `littleBiden.exe`。
 - 首次启动为空状态，可在主页选择：
   - **订阅官方源**：一键订阅 [LittleBiDen-Source](https://github.com/X2ISPANDA/LittleBiDen-Source) 的官方 `pack.json`；
   - **导入源包文件…**：选择本地源包 JSON（仓库自带的示例见 [`examples/pack.json`](examples/pack.json)）；
   - **添加自定义源**：手动填写图片直链或 JSON API。
 - 数据默认保存在 `%APPDATA%\littleBiden\`，可用命令行参数 `--data-dir <路径>` 覆盖。
 
-> 未做代码签名，首次运行可能触发 Windows SmartScreen 提示（选择“更多信息 → 仍要运行”）。v0.3.0 起内置自动更新：启动时静默检查 [Releases](https://github.com/X2ISPANDA/LittleBiDen/releases) 上带 Ed25519 签名的更新源，在“设置 → 软件更新”可手动检查、显示进度、取消并一键安装，安装完成后程序会自动替换并重启。v0.2.0 及更早版本没有更新器，需要手动下载一次 v0.3.0 或更新版本。不读取旧版 WallpaperChanger 的数据。
+> 安装包与程序均未做代码签名，首次运行可能触发 Windows SmartScreen 提示（选择“更多信息 → 仍要运行”）。内置自动更新：启动时静默检查 [Releases](https://github.com/X2ISPANDA/LittleBiDen/releases) 上带 Ed25519 签名的更新源，在“设置 → 软件更新”可手动检查、显示进度、取消并一键安装，安装完成后程序会自动替换并重启。不读取旧版 WallpaperChanger 的数据。
 
 ## 功能
 
@@ -32,10 +33,12 @@
 go tool viva dev .       # 开发运行（热重载）
 go test ./...            # 无窗口测试
 go tool viva build       # 发布构建 → build/littleBiden.exe
-go tool viva package --target windows --format zip   # 打包 Windows zip → build/
+go tool viva package --target windows --format nsis,zip --no-sign   # 打包安装包与 zip → build/
 ```
 
-发布新版本时，用 `go tool viva feed` 为更新包生成签名更新源 `latest.json` / `latest.json.sig`（Ed25519 私钥保存在仓库外，不入库），再将 zip、`latest.json`、`latest.json.sig` 一起上传到对应的 GitHub Release（非 prerelease）；更新检查地址固定为 <https://github.com/X2ISPANDA/LittleBiDen/releases/latest/download/latest.json>。
+打包 NSIS 安装包需要本机有 `makensis`（[NSIS](https://nsis.sourceforge.io) 3.x，位于 `PATH` 或 `NSIS_HOME` 所指向的目录）；`viva doctor` 会检查。若只要免安装压缩包，可只用 `--format zip`。
+
+发布新版本时，把本次版本的安装包 `littleBiden-<版本>-windows-amd64-setup.exe` 与压缩包 `littleBiden-<版本>-windows-amd64.zip` 放进只含当前版本的干净目录，用 `go tool viva feed` 为该目录生成签名更新源 `latest.json` / `latest.json.sig`（Ed25519 私钥保存在仓库外，不入库），再将安装包、zip、`latest.json`、`latest.json.sig` 一起上传到对应的 GitHub Release（非 prerelease）；更新检查地址固定为 <https://github.com/X2ISPANDA/LittleBiDen/releases/latest/download/latest.json>。自动更新使用 zip 包替换程序，安装包供新用户下载安装。
 
 ## 文档
 
