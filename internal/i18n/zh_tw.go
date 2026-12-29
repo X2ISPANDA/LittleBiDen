@@ -397,6 +397,7 @@ var zhTW = Catalog{
 	"err.html_no_image":            "頁面上沒有可用圖片",
 	"err.http_status":              "伺服器回傳 HTTP {0}",
 	"err.image_decode_failed":      "圖片解碼失敗",
+	"err.image_encode_failed":      "圖片轉碼失敗",
 	"err.image_too_large":          "圖片尺寸過大（{0}×{1}）",
 	"err.json_invalid":             "JSON 解析失敗",
 	"err.json_path_empty":          "JSON 路徑為空",

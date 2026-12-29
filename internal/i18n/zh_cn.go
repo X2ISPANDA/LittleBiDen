@@ -397,6 +397,7 @@ var zhCN = Catalog{
 	"err.html_no_image":            "页面上没有可用图片",
 	"err.http_status":              "服务器返回 HTTP {0}",
 	"err.image_decode_failed":      "图片解码失败",
+	"err.image_encode_failed":      "图片转码失败",
 	"err.image_too_large":          "图片尺寸过大（{0}×{1}）",
 	"err.json_invalid":             "JSON 解析失败",
 	"err.json_path_empty":          "JSON 路径为空",

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/X2ISPANDA/LittleBiDen/internal/imagex"
 	"github.com/X2ISPANDA/LittleBiDen/internal/model"
 	"github.com/X2ISPANDA/LittleBiDen/internal/platform"
 	"github.com/X2ISPANDA/LittleBiDen/internal/store"
@@ -48,12 +50,14 @@ func (e *testEnv) updateSettings(t *testing.T, fn func(*model.Settings)) {
 //
 //	/api    → JSON {"data":{"url":"http://<host>/img.png"}}
 //	/img.png→ 640×360 PNG
+//	/img.webp → 64×36 WebP
 //	/other.png → 1080×1920 竖图 PNG
 //	/fail   → 500
 func newImageServer(t *testing.T) (*httptest.Server, string) {
 	t.Helper()
 	landscape := pngData(t, 640, 360)
 	portrait := pngData(t, 1080, 1920)
+	webp := webpData(t)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -62,6 +66,10 @@ func newImageServer(t *testing.T) (*httptest.Server, string) {
 	mux.HandleFunc("/img.png", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(landscape)
+	})
+	mux.HandleFunc("/img.webp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/webp")
+		_, _ = w.Write(webp)
 	})
 	mux.HandleFunc("/other.png", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
@@ -73,6 +81,18 @@ func newImageServer(t *testing.T) (*httptest.Server, string) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv, srv.URL
+}
+
+// tinyWebPBase64 是 64×36 的 WebP 测试图（Pillow 生成，渐变画面）。
+const tinyWebPBase64 = "UklGRtQAAABXRUJQVlA4IMgAAAAQBwCdASpAACQAPmEmjEWwIiEapQEABgSzAMIA9wS+H7+A5FoPRMsAZoiKy0z+RkZMe9xHCmM2f5ld6LdFB1R8MAD+/eK9WxhXHS43g+//5m3UqiLfJYuqunFpzrFGb0VNfWZe7msMkFTTh7oLjWkwx1x06dqgytO1ukbGrhARLJ3BlZnOAbxB1mbt5tVTjtSw3nNTZLliQYsLHrYkaTiVZGtaPsE/l9cPlzxvXUlxeAEX3/+TtTQRzCtxuAIrw6mWnV7o8qAAAA=="
+
+func webpData(t *testing.T) []byte {
+	t.Helper()
+	data, err := base64.StdEncoding.DecodeString(tinyWebPBase64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 // ---- 启动与默认数据 ----
@@ -464,6 +484,42 @@ func TestFetchPipelineSuccess(t *testing.T) {
 	}
 	if _, err := os.Stat(wp.Path); err != nil {
 		t.Errorf("first wallpaper file must be kept: %v", err)
+	}
+}
+
+func TestFetchPipelineTranscodesWebP(t *testing.T) {
+	env := newEnv(t)
+	ctrl := env.ctrl
+	_, base := newImageServer(t)
+	src := env.addLocal("WebP源", base+"/img.webp", model.MethodDirect, "", "测试")
+	env.updateSettings(t, func(s *model.Settings) {
+		s.SourceMode = model.ModeSelected
+		s.SelectedSourceID = src.ID
+	})
+	ctrl.FetchNow()
+	done := env.waitDone(t, 1)
+	wp := done.Wallpaper
+	wantPath := filepath.Join(env.dir, "wallpapers", "wallpaper-20261229-100000.jpg")
+	if wp.Path != wantPath {
+		t.Fatalf("wallpaper path = %q, want %q", wp.Path, wantPath)
+	}
+	if wp.Width != 64 || wp.Height != 36 {
+		t.Errorf("dims = %dx%d, want 64x36", wp.Width, wp.Height)
+	}
+	data, err := os.ReadFile(wp.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := imagex.Probe(data)
+	if err != nil || info.Format != "jpeg" || info.Width != 64 || info.Height != 36 {
+		t.Fatalf("saved file is not a transcoded jpeg: info=%+v err=%v", info, err)
+	}
+	calls := env.plat.calls()
+	if len(calls) != 1 || calls[0].path != wp.Path || calls[0].w != 64 || calls[0].h != 36 {
+		t.Errorf("platform calls = %+v", calls)
+	}
+	if wp.Thumb == nil || wp.Thumb.Width != 64 || wp.Thumb.Height != 36 {
+		t.Errorf("thumbnail = %+v", wp.Thumb)
 	}
 }
 

@@ -397,6 +397,7 @@ var en = Catalog{
 	"err.html_no_image":            "No usable image found on the page",
 	"err.http_status":              "Server returned HTTP {0}",
 	"err.image_decode_failed":      "Failed to decode image",
+	"err.image_encode_failed":      "Failed to convert image",
 	"err.image_too_large":          "Image dimensions too large ({0}×{1})",
 	"err.json_invalid":             "Failed to parse JSON",
 	"err.json_path_empty":          "JSON path is empty",

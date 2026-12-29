@@ -145,7 +145,7 @@ func TestAllErrorCodesTranslated(t *testing.T) {
 		"favorite_source_missing", "file_not_found", "folder_exists", "folder_name_empty",
 		"folder_name_invalid", "folder_name_too_long", "folder_not_found", "group_not_selected",
 		"group_too_long", "html_no_image", "http_status", "image_decode_failed",
-		"image_too_large", "json_invalid", "json_path_empty", "json_path_missing",
+		"image_encode_failed", "image_too_large", "json_invalid", "json_path_empty", "json_path_missing",
 		"json_path_not_url", "json_path_required", "json_path_too_long", "json_path_type",
 		"method_invalid", "mkdir_failed", "name_empty", "name_too_long", "net_error",
 		"no_current_wallpaper", "no_enabled_source", "no_source_in_group",

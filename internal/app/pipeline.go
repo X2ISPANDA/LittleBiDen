@@ -193,6 +193,19 @@ func (c *Controller) pipeline(ctx context.Context, job uint64, src model.Source,
 		return Wallpaper{}, err
 	}
 
+	// WebP 不保证能被 Windows 桌面壁纸直接使用（部分系统缺少 WebP 扩展），
+	// 保存前转为 JPEG；其余格式保持原始字节。
+	data := dl.Data
+	format := imagex.DetectFormat(dl.Data, dl.ContentType)
+	if format == "webp" {
+		jpg, jerr := imagex.ToJPEG(dl.Data)
+		if jerr != nil {
+			return Wallpaper{}, jerr
+		}
+		data = jpg
+		format = "jpeg"
+	}
+
 	// 保存为持久文件（壁纸缓存目录）。
 	c.mu.Lock()
 	dir := model.WallpaperDir(c.settings, c.st.Dir())
@@ -205,10 +218,9 @@ func (c *Controller) pipeline(ctx context.Context, job uint64, src model.Source,
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return Wallpaper{}, model.Err("dir_create_failed", dir).WithFallback("%v", err)
 	}
-	format := imagex.DetectFormat(dl.Data, dl.ContentType)
 	ext := imagex.Ext(format)
 	path := uniqueWallpaperPath(dir, c.now(), ext)
-	if err := store.WriteFileAtomic(path, dl.Data, 0o644); err != nil {
+	if err := store.WriteFileAtomic(path, data, 0o644); err != nil {
 		return Wallpaper{}, err
 	}
 

@@ -2,6 +2,7 @@ package imagex
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"hash/crc32"
 	"image"
@@ -196,6 +197,57 @@ func TestThumbnailScalesAndPremultipliesBGRA(t *testing.T) {
 	// 非图片数据 → unsupported_image；默认上限参数。
 	if _, err := Thumbnail([]byte("junk"), 0); cerrCode(err) != "unsupported_image" {
 		t.Errorf("junk thumbnail: %v", err)
+	}
+}
+
+func TestToJPEG(t *testing.T) {
+	// 64×36 的 WebP（Pillow 生成，RGB 渐变）。
+	const tinyWebP = "UklGRtQAAABXRUJQVlA4IMgAAAAQBwCdASpAACQAPmEmjEWwIiEapQEABgSzAMIA9wS+H7+A5FoPRMsAZoiKy0z+RkZMe9xHCmM2f5ld6LdFB1R8MAD+/eK9WxhXHS43g+//5m3UqiLfJYuqunFpzrFGb0VNfWZe7msMkFTTh7oLjWkwx1x06dqgytO1ukbGrhARLJ3BlZnOAbxB1mbt5tVTjtSw3nNTZLliQYsLHrYkaTiVZGtaPsE/l9cPlzxvXUlxeAEX3/+TtTQRzCtxuAIrw6mWnV7o8qAAAA=="
+	// 8×8 透明底、中心 4×4 纯红的 WebP（无损，带 alpha 通道）。
+	const alphaWebP = "UklGRh4AAABXRUJQVlA4TBIAAAAvB8ABEA8Q8x/zH4zhieh/8AA="
+
+	tiny, err := base64.StdEncoding.DecodeString(tinyWebP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jpg, err := ToJPEG(tiny)
+	if err != nil {
+		t.Fatalf("ToJPEG(tiny): %v", err)
+	}
+	if got := DetectFormat(jpg, ""); got != "jpeg" {
+		t.Fatalf("transcoded format = %q, want jpeg", got)
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(jpg))
+	if err != nil || cfg.Width != 64 || cfg.Height != 36 {
+		t.Fatalf("jpeg config = %+v err=%v, want 64x36", cfg, err)
+	}
+
+	// 透明区域铺白底：角上近白，中心近红。
+	alpha, err := base64.StdEncoding.DecodeString(alphaWebP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jpg2, err := ToJPEG(alpha)
+	if err != nil {
+		t.Fatalf("ToJPEG(alpha): %v", err)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(jpg2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 8 || b.Dy() != 8 {
+		t.Fatalf("alpha jpeg bounds = %v, want 8x8", b)
+	}
+	if r, g, bl, _ := img.At(0, 0).RGBA(); r>>8 < 220 || g>>8 < 220 || bl>>8 < 220 {
+		t.Errorf("transparent corner not flattened to white: r=%d g=%d b=%d", r>>8, g>>8, bl>>8)
+	}
+	if r, g, bl, _ := img.At(4, 4).RGBA(); r>>8 < 200 || g>>8 > 60 || bl>>8 > 60 {
+		t.Errorf("opaque center not red: r=%d g=%d b=%d", r>>8, g>>8, bl>>8)
+	}
+
+	// 非图片数据沿用 Probe 的错误码。
+	if _, err := ToJPEG([]byte("junk")); cerrCode(err) != "unsupported_image" {
+		t.Errorf("ToJPEG(junk) err = %v", err)
 	}
 }
 
