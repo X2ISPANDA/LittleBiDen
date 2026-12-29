@@ -18,7 +18,7 @@ import (
 
 // 默认网络参数。
 const (
-	DefaultUserAgent       = "LittleBiDen/0.1.0 (+https://github.com/X2ISPANDA/LittleBiDen)"
+	DefaultUserAgent       = "LittleBiDen/0.1.1 (+https://github.com/X2ISPANDA/LittleBiDen)"
 	DefaultMaxImageBytes   = 64 << 20 // 64 MiB
 	DefaultMaxDataBytes    = 4 << 20  // 4 MiB（JSON / HTML 等文本响应）
 	DefaultResolveTimeout  = 15 * time.Second
@@ -54,7 +54,8 @@ type Fetcher struct {
 	DownloadTimeout time.Duration
 }
 
-// NewFetcher 返回带默认参数与重定向上限的 Fetcher。
+// NewFetcher 返回带默认参数、系统代理识别与重定向上限的 Fetcher。
+// 代理选择顺序：环境变量（HTTP_PROXY / HTTPS_PROXY）优先，其次 Windows 系统代理；回环地址始终直连。
 func NewFetcher() *Fetcher {
 	f := &Fetcher{
 		MaxImageBytes:   DefaultMaxImageBytes,
@@ -63,7 +64,10 @@ func NewFetcher() *Fetcher {
 		ResolveTimeout:  DefaultResolveTimeout,
 		DownloadTimeout: DefaultDownloadTimeout,
 	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = newProxyFunc()
 	f.Client = &http.Client{
+		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= MaxRedirects {
 				return model.Err("too_many_redirects", MaxRedirects)

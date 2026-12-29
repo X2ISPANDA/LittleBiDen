@@ -1,7 +1,9 @@
 package app
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +12,8 @@ import (
 	"time"
 
 	"github.com/X2ISPANDA/LittleBiDen/internal/model"
+	"github.com/X2ISPANDA/LittleBiDen/internal/pack"
+	"github.com/X2ISPANDA/LittleBiDen/internal/source"
 	"github.com/X2ISPANDA/LittleBiDen/internal/store"
 )
 
@@ -375,5 +379,98 @@ func TestSubscriptionAddValidationErrors(t *testing.T) {
 	disk, _ := store.New(env.dir).LoadSubscriptions()
 	if len(disk) != 0 {
 		t.Errorf("failed adds must not write subscriptions.json: %+v", disk)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func respondJSON(r *http.Request, status int, etag, body string) *http.Response {
+	h := http.Header{"Content-Type": []string{"application/json"}}
+	if etag != "" {
+		h.Set("ETag", etag)
+	}
+	return &http.Response{
+		StatusCode: status,
+		Header:     h,
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    r,
+	}
+}
+
+// 官方源在 raw.githubusercontent.com 网络失败时回退到镜像，但订阅里保存的仍是官方规范地址。
+func TestSubscriptionOfficialMirrorFallback(t *testing.T) {
+	body := packJSON("littlebiden-official", "小壁登官方源", "2026.12.29", srcAlpha)
+	var mu sync.Mutex
+	var hosts []string
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
+		hosts = append(hosts, r.URL.Host)
+		mu.Unlock()
+		host := r.URL.Hostname()
+		if host == "raw.githubusercontent.com" {
+			return nil, errors.New("read tcp: connection was forcibly closed")
+		}
+		if host == "fastly.jsdelivr.net" && r.URL.Path == "/gh/X2ISPANDA/LittleBiDen-Source@main/pack.json" {
+			if r.Header.Get("If-None-Match") != "" {
+				t.Errorf("mirror request must not carry official ETag, got %q", r.Header.Get("If-None-Match"))
+			}
+			return respondJSON(r, http.StatusOK, `"mirror-v1"`, body), nil
+		}
+		return respondJSON(r, http.StatusNotFound, "", "not found"), nil
+	})}
+
+	env := newEnv(t)
+	env.ctrl.fetcher = &source.Fetcher{Client: client}
+	env.ctrl.AddSubscriptionAsync(pack.OfficialRepoURL)
+	res := env.waitSubDone(t, 1)
+	if res.Err != nil || res.Op != SubOpAdd || res.ID != "littlebiden-official" || res.Name != "小壁登官方源" ||
+		res.Version != "2026.12.29" || res.Total != 1 || len(res.Warnings) != 0 {
+		t.Fatalf("fallback add result = %+v (err=%v)", res, res.Err)
+	}
+	subs := env.ctrl.Subscriptions()
+	if len(subs) != 1 || subs[0].RawURL != pack.OfficialRawURL || subs[0].InputURL != pack.OfficialRepoURL ||
+		subs[0].ETag != `"mirror-v1"` || subs[0].Version != "2026.12.29" {
+		t.Fatalf("subscription after fallback = %+v", subs)
+	}
+	if got := strings.Join(hosts, ","); got != "raw.githubusercontent.com,fastly.jsdelivr.net" {
+		t.Fatalf("hosts tried = %s", got)
+	}
+
+	// 刷新时同样先试官方地址，失败再回退镜像，且镜像请求不带 ETag。
+	mu.Lock()
+	hosts = nil
+	mu.Unlock()
+	env.ctrl.RefreshSubscriptionAsync(subs[0].ID)
+	res = env.waitSubDone(t, 2)
+	if res.Err != nil || res.Op != SubOpRefresh || res.ID != "littlebiden-official" || res.Version != "2026.12.29" {
+		t.Fatalf("fallback refresh result = %+v (err=%v)", res, res.Err)
+	}
+	if got := strings.Join(hosts, ","); got != "raw.githubusercontent.com,fastly.jsdelivr.net" {
+		t.Fatalf("refresh hosts tried = %s", got)
+	}
+}
+
+// 官方源返回 404 等不可回退的客户端错误时，不再请求镜像。
+func TestSubscriptionOfficialMirrorFallbackSkips404(t *testing.T) {
+	var mu sync.Mutex
+	var hosts []string
+	client := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
+		hosts = append(hosts, r.URL.Host)
+		mu.Unlock()
+		return respondJSON(r, http.StatusNotFound, "", "not found"), nil
+	})}
+
+	env := newEnv(t)
+	env.ctrl.fetcher = &source.Fetcher{Client: client}
+	env.ctrl.AddSubscriptionAsync(pack.OfficialRepoURL)
+	res := env.waitSubDone(t, 1)
+	if codedCode(res.Err) != "http_status" {
+		t.Fatalf("404 result err = %v (code %q); want http_status", res.Err, codedCode(res.Err))
+	}
+	if got := strings.Join(hosts, ","); got != "raw.githubusercontent.com" {
+		t.Fatalf("hosts tried = %s; want only official address", got)
 	}
 }

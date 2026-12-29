@@ -82,6 +82,37 @@ func TestValidateSourceURL(t *testing.T) {
 	}
 }
 
+func TestOfficialMirrorURLs(t *testing.T) {
+	want := []string{
+		"https://fastly.jsdelivr.net/gh/X2ISPANDA/LittleBiDen-Source@main/pack.json",
+		"https://gcore.jsdelivr.net/gh/X2ISPANDA/LittleBiDen-Source@main/pack.json",
+	}
+	got := OfficialMirrorURLs(OfficialRawURL)
+	if len(got) != len(want) {
+		t.Fatalf("OfficialMirrorURLs(OfficialRawURL) = %v; want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("mirror[%d] = %q; want %q", i, got[i], want[i])
+		}
+	}
+	if m := OfficialMirrorURLs("https://raw.githubusercontent.com/X2ISPANDA/LittleBiDen-Source/main/pack.json"); len(m) != 2 || m[0] != want[0] {
+		t.Errorf("explicit main mirrors = %v", m)
+	}
+	for _, raw := range []string{
+		"",
+		"https://example.com/pack.json",
+		"https://raw.githubusercontent.com/other/LittleBiDen-Source/HEAD/pack.json",
+		"https://raw.githubusercontent.com/X2ISPANDA/other/HEAD/pack.json",
+		"https://raw.githubusercontent.com/X2ISPANDA/LittleBiDen-Source/HEAD/other.json",
+		"https://raw.githubusercontent.com/X2ISPANDA/LittleBiDen-Source/HEAD/packs/pack.json",
+	} {
+		if m := OfficialMirrorURLs(raw); m != nil {
+			t.Errorf("OfficialMirrorURLs(%q) = %v; want nil", raw, m)
+		}
+	}
+}
+
 const samplePack = `{
   "schema_version": 1,
   "id": "official-landscape",

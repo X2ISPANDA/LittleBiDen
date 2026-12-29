@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -17,8 +18,12 @@ const (
 	SubOpRefresh SubOp = "refresh"
 )
 
-// subFetchTimeout 是拉取源包的超时时间。
-const subFetchTimeout = 20 * time.Second
+// subFetchTimeout 是拉取源包的单次超时时间。
+const (
+	subFetchTimeout       = 20 * time.Second
+	subOfficialTryTimeout = 10 * time.Second // 官方源多地址回退时，官方地址（raw.githubusercontent.com）的超时
+	subMirrorTimeout      = 8 * time.Second  // 官方源镜像地址的超时
+)
 
 // subTimeLayout 是 fetched_at 的展示格式。
 const subTimeLayout = "2006-01-02 15:04:05"
@@ -45,22 +50,77 @@ type SubscriptionDone struct {
 
 func (SubscriptionDone) isEvent() {}
 
+// packFetchAccept 是拉取源包时的 Accept 头。
+const packFetchAccept = "application/json, text/plain;q=0.9, */*;q=0.5"
+
+// packFallbackOn 报告某个失败是否值得回退到官方源镜像：网络错误、超时、空响应、5xx 或返回内容不是合法源包。
+func packFallbackOn(err error) bool {
+	var ce *model.CodedError
+	if errors.As(err, &ce) {
+		switch ce.Code {
+		case "net_error", "timeout", "empty_response", "json_invalid":
+			return true
+		case "http_status":
+			if len(ce.Args) == 1 {
+				if code, ok := ce.Args[0].(int); ok {
+					return code >= 500
+				}
+			}
+		}
+		return false
+	}
+	return true
+}
+
 // fetchPack 拉取并校验源包；etag 非空时带 If-None-Match，304 时 notModified=true。
+// 官方源包在官方地址失败（网络不可达、超时、5xx 或内容非法）时依次回退到镜像地址；
+// 镜像的 ETag 与官方地址不通用，回退请求不携带 If-None-Match。
 func (c *Controller) fetchPack(ctx context.Context, rawURL, etag string) (p *model.SourcePack, warns []model.Issue, newETag string, notModified bool, err error) {
-	ctx, cancel := context.WithTimeout(ctx, subFetchTimeout)
-	defer cancel()
-	resp, err := c.fetcher.Get(ctx, rawURL, pack.MaxPackBytes, etag, "application/json, text/plain;q=0.9, */*;q=0.5")
-	if err != nil {
-		return nil, nil, "", false, err
+	candidates := append([]string{rawURL}, pack.OfficialMirrorURLs(rawURL)...)
+	var lastErr error
+	for i, candidate := range candidates {
+		timeout := subFetchTimeout
+		if len(candidates) > 1 {
+			if i == 0 {
+				timeout = subOfficialTryTimeout
+			} else {
+				timeout = subMirrorTimeout
+			}
+		}
+		reqETag := etag
+		if i > 0 {
+			reqETag = ""
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, timeout)
+		resp, gerr := c.fetcher.Get(attemptCtx, candidate, pack.MaxPackBytes, reqETag, packFetchAccept)
+		cancel()
+		hasNext := i < len(candidates)-1
+		if gerr != nil {
+			lastErr = gerr
+			if hasNext && packFallbackOn(gerr) {
+				c.logf("fetch pack failed at %s: %v; trying mirror", candidate, gerr)
+				continue
+			}
+			return nil, nil, "", false, gerr
+		}
+		if resp.NotModified {
+			return nil, nil, resp.ETag, true, nil
+		}
+		sp, w, perr := pack.ParseAndValidate(resp.Body, pack.MaxPackBytes)
+		if perr != nil {
+			lastErr = perr
+			if hasNext {
+				c.logf("fetch pack invalid at %s: %v; trying mirror", candidate, perr)
+				continue
+			}
+			return nil, w, "", false, perr
+		}
+		return sp, w, resp.ETag, false, nil
 	}
-	if resp.NotModified {
-		return nil, nil, resp.ETag, true, nil
+	if lastErr == nil {
+		lastErr = model.Err("net_error")
 	}
-	sp, w, perr := pack.ParseAndValidate(resp.Body, pack.MaxPackBytes)
-	if perr != nil {
-		return nil, w, "", false, perr
-	}
-	return sp, w, resp.ETag, false, nil
+	return nil, nil, "", false, lastErr
 }
 
 // sourceIDSet 返回源列表的 id 集合。

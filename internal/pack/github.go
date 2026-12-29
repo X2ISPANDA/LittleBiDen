@@ -16,6 +16,39 @@ const (
 	OfficialRawURL  = "https://raw.githubusercontent.com/X2ISPANDA/LittleBiDen-Source/HEAD/pack.json"
 )
 
+// officialMirrorTemplates 是官方源包在官方地址网络不可达时的只读镜像模板（jsDelivr 加速的 GitHub 内容）。
+// %s 处填入分支名（HEAD 映射为 main）。
+var officialMirrorTemplates = []string{
+	"https://fastly.jsdelivr.net/gh/X2ISPANDA/LittleBiDen-Source@%s/pack.json",
+	"https://gcore.jsdelivr.net/gh/X2ISPANDA/LittleBiDen-Source@%s/pack.json",
+}
+
+// OfficialMirrorURLs 返回官方源包地址的镜像候选地址，供官方地址网络不可达时依次回退；
+// 仅当 rawURL 指向官方源仓库的 pack.json 时返回候选，否则返回 nil。
+func OfficialMirrorURLs(rawURL string) []string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || !strings.EqualFold(u.Hostname(), "raw.githubusercontent.com") {
+		return nil
+	}
+	segs := splitPath(u.Path)
+	if len(segs) != 4 ||
+		!strings.EqualFold(segs[0], "X2ISPANDA") ||
+		!strings.EqualFold(segs[1], "LittleBiDen-Source") ||
+		!strings.EqualFold(segs[3], "pack.json") {
+		return nil
+	}
+	ref := segs[2]
+	if strings.EqualFold(ref, "HEAD") {
+		ref = "main"
+	}
+	ref = url.PathEscape(ref)
+	out := make([]string, 0, len(officialMirrorTemplates))
+	for _, tpl := range officialMirrorTemplates {
+		out = append(out, fmt.Sprintf(tpl, ref))
+	}
+	return out
+}
+
 // NormalizeURL 把用户输入的订阅地址归一化为可直接拉取源包 JSON 的地址：
 //   - GitHub 仓库地址 https://github.com/<owner>/<repo> → https://raw.githubusercontent.com/<owner>/<repo>/HEAD/pack.json
 //   - GitHub 文件页 https://github.com/<owner>/<repo>/blob/<ref>/<path> → https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>
