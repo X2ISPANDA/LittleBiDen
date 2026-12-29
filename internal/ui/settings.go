@@ -133,6 +133,13 @@ func (a *App) autoCard() {
 			a.updateSettings(func(st *model.Settings) { st.Interval = iv })
 		}
 		ui.Wrap(a.t("settings.auto.desc")).Muted().OverflowWrap(ui.OverflowWrapAnywhere)
+		nt := a.st.AutoChangeNotify
+		if ui.Select(&nt, []string{model.NotifyOff, model.NotifyErrors, model.NotifyAll}, func(v string) string {
+			return a.t(notifyKey(v))
+		}).Label(a.t("settings.auto.notify")).Width(200).Changed() {
+			a.updateSettings(func(st *model.Settings) { st.AutoChangeNotify = nt })
+		}
+		ui.Wrap(a.t("settings.auto.notifyDesc")).Muted().OverflowWrap(ui.OverflowWrapAnywhere)
 	})
 }
 
@@ -161,12 +168,6 @@ func (a *App) startupCard() {
 		minOn := a.st.MinimizeOnStartup
 		if ui.Switch(&minOn, a.t("settings.startup.minimize")).Changed() {
 			a.updateSettings(func(st *model.Settings) { st.MinimizeOnStartup = minOn })
-		}
-		nt := a.st.AutoChangeNotify
-		if ui.Select(&nt, []string{model.NotifyOff, model.NotifyErrors, model.NotifyAll}, func(v string) string {
-			return a.t(notifyKey(v))
-		}).Label(a.t("settings.startup.notify")).Width(200).Changed() {
-			a.updateSettings(func(st *model.Settings) { st.AutoChangeNotify = nt })
 		}
 	})
 }

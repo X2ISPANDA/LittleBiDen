@@ -169,6 +169,35 @@ func TestLanguageCardFollowSystemLanguage(t *testing.T) {
 	})
 }
 
+func TestAutoChangeNotifyOptionInAutoCard(t *testing.T) {
+	h := newUIHarness(t, nil)
+	h.click("设置")
+	h.wait("settings shown", func() bool { return h.app.tab == TabSettings })
+
+	// 通知选项已移到“自动更换”卡片，并带有直白说明与完整选项文案。
+	h.scrollTo("自动更换通知")
+	h.wait("notify option and description shown", func() bool {
+		return h.hasText("仅失败时通知") &&
+			h.hasText("定时自动更换壁纸后，用 Windows 系统通知告知结果；在托盘点“立即换一张”时总会提示。")
+	})
+	h.clickCombo("自动更换通知")
+	h.wait("notify options shown", func() bool {
+		return h.hasOption("不通知") && h.hasOption("仅失败时通知") && h.hasOption("每次更换都通知")
+	})
+	h.clickOption("每次更换都通知")
+	h.wait("notify all saved", func() bool {
+		return h.app.st.AutoChangeNotify == model.NotifyAll && h.hasText("每次更换都通知")
+	})
+
+	h.scrollTo("自动更换通知")
+	h.clickCombo("自动更换通知")
+	h.wait("notify options shown again", func() bool { return h.hasOption("不通知") })
+	h.clickOption("不通知")
+	h.wait("notify off saved", func() bool {
+		return h.app.st.AutoChangeNotify == model.NotifyOff && h.hasText("不通知")
+	})
+}
+
 func TestSettingsLinksForDocAndAuthor(t *testing.T) {
 	h := newUIHarness(t, nil)
 	h.click("设置")
@@ -210,10 +239,11 @@ func TestUpdateCardCheckStatesAndInstallFailure(t *testing.T) {
 		t.Fatalf("update card should show the current version\n%s", h.dump())
 	}
 
-	// 检查中：按钮转圈（Loading 状态下不再接受点击），显示“正在检查更新…”。
+	// 检查中：显示“正在检查更新…”，按钮转圈且不可点击（可见时处于禁用态，滚出视口时没有可点击的命中）。
 	h.click("检查更新")
 	h.wait("checking state shown", func() bool {
-		return h.app.upd.checking && h.hasText("正在检查更新…") && !h.hasHit("检查更新")
+		return h.app.upd.checking && h.hasText("正在检查更新…") &&
+			(!h.hasHit("检查更新") || h.isDisabled("检查更新"))
 	})
 	close(gate)
 	h.wait("up to date shown", func() bool {

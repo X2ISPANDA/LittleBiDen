@@ -18,7 +18,7 @@ import (
 
 // 默认网络参数。
 const (
-	DefaultUserAgent       = "LittleBiDen/0.3.0 (+https://github.com/X2ISPANDA/LittleBiDen)"
+	DefaultUserAgent       = "LittleBiDen/0.3.1 (+https://github.com/X2ISPANDA/LittleBiDen)"
 	DefaultMaxImageBytes   = 64 << 20 // 64 MiB
 	DefaultMaxDataBytes    = 4 << 20  // 4 MiB（JSON / HTML 等文本响应）
 	DefaultResolveTimeout  = 15 * time.Second
