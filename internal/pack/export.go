@@ -72,7 +72,7 @@ func TodayISO(t time.Time) string {
 
 // BuildExport 把选中的本地自定义源组装为 Source Pack v1：
 //   - 只接受本地自定义源（Origin 为空）；订阅源只读、不参与导出；
-//   - 不写入 enabled；仅包含规范字段 id/name/url/method/json_path/group；
+//   - 不写入 enabled 与 tags/description；保留 NSFW 标记（仅 nsfw=true 时写出）；
 //   - 自动写入 schema_version=1 与 updated_at（当天日期）；许可证为空时默认 CC0-1.0。
 //
 // 返回组装好的源包与全部校验问题；issues 非空时不应写出文件。
@@ -130,6 +130,7 @@ func BuildExport(meta ExportMeta, sources []model.Source) (model.SourcePack, []m
 			Method:   src.Method,
 			JSONPath: src.JSONPath,
 			Group:    src.Group,
+			NSFW:     src.NSFW,
 		}
 		if ps.Method != model.MethodJSON {
 			ps.JSONPath = ""

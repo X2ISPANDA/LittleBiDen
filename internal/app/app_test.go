@@ -380,7 +380,7 @@ func writeImage(t *testing.T, dir, name string, w, h int) string {
 // addLocal 通过控制器添加一条本地源并返回它。
 func (e *testEnv) addLocal(name, rawURL string, method model.Method, jsonPath, group string) model.Source {
 	e.t.Helper()
-	src, err := e.ctrl.AddLocalSource(name, rawURL, method, jsonPath, group)
+	src, err := e.ctrl.AddLocalSource(name, rawURL, method, jsonPath, group, false)
 	if err != nil {
 		e.t.Fatalf("AddLocalSource(%s): %v", name, err)
 	}

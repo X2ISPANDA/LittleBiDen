@@ -165,6 +165,14 @@ func (a *App) homeSources() {
 			}
 		})
 
+		if n := a.nsfwSourceCount(); n > 0 {
+			if a.st.ShowNSFW {
+				a.nsfwBanner(a.t("home.nsfw.shownHint", n), a.t("home.nsfw.hide"), false)
+			} else {
+				a.nsfwBanner(a.t("home.nsfw.hiddenHint", n), a.t("home.nsfw.show"), true)
+			}
+		}
+
 		ui.Scroll().Grow(1).Scrollbars().Children(func() {
 			ui.Column().FillWidth().Gap(10).Children(func() {
 				if len(a.sources) == 0 {
@@ -173,7 +181,11 @@ func (a *App) homeSources() {
 				}
 				visible := a.visibleSources()
 				if len(visible) == 0 {
-					ui.Text(a.t("home.sources.noMatch")).Muted()
+					if a.nsfwSourceCount() > 0 && !a.st.ShowNSFW && a.home.query == "" && a.home.filterGroup == "" {
+						ui.Text(a.t("home.sources.allHidden")).Muted()
+					} else {
+						ui.Text(a.t("home.sources.noMatch")).Muted()
+					}
 					return
 				}
 				ui.Grid(230).FillWidth().Gap(10).Children(func() {
@@ -208,6 +220,41 @@ func (a *App) homeEmptyState() {
 			}
 		})
 	})
+}
+
+// nsfwSourceCount 返回当前全部源中标记为 NSFW 的条数（不受搜索/分组筛选影响）。
+func (a *App) nsfwSourceCount() int {
+	n := 0
+	for _, s := range a.sources {
+		if s.NSFW {
+			n++
+		}
+	}
+	return n
+}
+
+// nsfwBanner 是主页源区的 NSFW 状态提示条：隐藏时提供"显示 NSFW 源"快捷按钮，显示时提供"隐藏 NSFW 源"。
+func (a *App) nsfwBanner(text, action string, hidden bool) {
+	ui.Row().
+		FillWidth().
+		Gap(10).
+		Items(ui.Center).
+		Pad(8).
+		PadX(12).
+		Background(a.theme.Card).
+		Border(1, a.theme.Border).
+		Radius(8).
+		Children(func() {
+			ui.Text(text).Small().Color(a.theme.Warning)
+			ui.Spacer()
+			if hidden {
+				if ui.Button(action).Small().Primary().Clicked() {
+					a.updateSettings(func(st *model.Settings) { st.ShowNSFW = true })
+				}
+			} else if ui.Button(action).Small().Outline().Clicked() {
+				a.updateSettings(func(st *model.Settings) { st.ShowNSFW = false })
+			}
+		})
 }
 
 func (a *App) localSources() []model.Source {
@@ -358,6 +405,21 @@ func (a *App) sourceContextMenu(m *ui.MenuItems, s model.Source) {
 	if m.Item(enabledLabel).Clicked() {
 		if err := a.ctl.ToggleSource(s.Key(), !s.Enabled); err != nil {
 			a.toastErr(a.t("toast.opFailed"), err)
+		}
+	}
+	if s.Local() {
+		nsfwLabel := a.t("home.ctx.markNsfw")
+		if s.NSFW {
+			nsfwLabel = a.t("home.ctx.unmarkNsfw")
+		}
+		if m.Item(nsfwLabel).Clicked() {
+			src := s
+			src.NSFW = !s.NSFW
+			if err := a.ctl.UpdateLocalSource(src); err != nil {
+				a.toastErr(a.t("toast.opFailed"), err)
+			} else {
+				a.toast(a.t("toast.sourceSaved"), "", ui.ToastSuccess)
+			}
 		}
 	}
 	if !s.Local() {

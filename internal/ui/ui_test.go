@@ -628,6 +628,106 @@ func TestSourceCRUDAndFilter(t *testing.T) {
 	})
 }
 
+func TestLocalSourceNSFWFlow(t *testing.T) {
+	h := newUIHarness(t, nil)
+
+	// 添加本地源时可直接标记 NSFW；默认隐藏，并在主页给出提示与快捷开关。
+	h.click("添加自定义源")
+	h.wait("add dialog opens with nsfw switch", func() bool {
+		return h.app.dlg.addSource.open && h.hasHit("标记为 NSFW") && h.hasText("NSFW 源默认隐藏")
+	})
+	h.typeInto("名称", "私密源")
+	h.typeInto("URL", "https://example.com/nsfw.jpg")
+	h.click("标记为 NSFW")
+	h.wait("nsfw switch on in add dialog", func() bool { return h.app.dlg.addSource.nsfw })
+	h.click("添加")
+	h.wait("nsfw source added and hidden", func() bool {
+		s, ok := uiSourceNamed(h.ctl.LocalSources(), "私密源")
+		return ok && s.NSFW && len(h.ctl.LocalSources()) == 1 && !h.app.dlg.addSource.open &&
+			!h.hasHit("私密源") && h.hasText("已隐藏 1 个 NSFW 源") &&
+			h.hasHit("显示 NSFW 源") && h.hasText("所有源都被标记为 NSFW，已隐藏")
+	})
+
+	// 主页提示条一键显示 / 隐藏。
+	h.click("显示 NSFW 源")
+	h.wait("show nsfw from home banner", func() bool {
+		return h.app.st.ShowNSFW && h.hasHit("私密源") &&
+			h.hasText("正在显示 1 个 NSFW 源") && h.hasHit("隐藏 NSFW 源")
+	})
+	h.click("隐藏 NSFW 源")
+	h.wait("hide nsfw from home banner", func() bool {
+		return !h.app.st.ShowNSFW && !h.hasHit("私密源") &&
+			h.hasHit("显示 NSFW 源") && h.hasText("已隐藏 1 个 NSFW 源")
+	})
+	h.click("显示 NSFW 源")
+	h.wait("shown again", func() bool { return h.app.st.ShowNSFW && h.hasHit("私密源") })
+
+	// 右键菜单快捷取消 / 添加 NSFW 标记。
+	h.rightClick("私密源")
+	h.wait("context menu shows unmark", func() bool { return h.hasHit("取消 NSFW 标记") && h.hasHit("编辑") })
+	h.click("取消 NSFW 标记")
+	h.wait("mark removed from context menu", func() bool {
+		s, ok := uiSourceNamed(h.ctl.LocalSources(), "私密源")
+		return ok && !s.NSFW && !h.hasHit("取消 NSFW 标记") && !h.hasHit("隐藏 NSFW 源")
+	})
+	h.rightClick("私密源")
+	h.wait("context menu shows mark", func() bool { return h.hasHit("标记为 NSFW") })
+	h.click("标记为 NSFW")
+	h.wait("marked from context menu while shown", func() bool {
+		s, ok := uiSourceNamed(h.ctl.LocalSources(), "私密源")
+		return ok && s.NSFW && h.hasHit("私密源") && h.hasText("正在显示 1 个 NSFW 源") && h.hasText("源已保存")
+	})
+
+	// 编辑对话框：开关带入当前状态，可取消 NSFW 标记。
+	h.click("私密源")
+	h.wait("source selected", func() bool { return !h.isDisabled("编辑") })
+	h.click("编辑")
+	h.wait("edit dialog with nsfw switch on", func() bool {
+		return h.app.dlg.editSource.open && h.app.dlg.editSource.nsfw && h.hasHit("标记为 NSFW") && h.hasHit("保存")
+	})
+	h.click("标记为 NSFW")
+	h.wait("nsfw switch off in edit dialog", func() bool { return !h.app.dlg.editSource.nsfw })
+	h.click("保存")
+	h.wait("edit cleared nsfw", func() bool {
+		s, ok := uiSourceNamed(h.ctl.LocalSources(), "私密源")
+		return ok && !s.NSFW && !h.app.dlg.editSource.open && h.hasText("源已保存") &&
+			h.hasHit("私密源") && !h.hasHit("隐藏 NSFW 源")
+	})
+
+	// 批量导入也可以整体标记为 NSFW。
+	h.click("+ 添加")
+	h.wait("add dialog opens for batch", func() bool { return h.app.dlg.addSource.open })
+	h.click("批量导入")
+	h.wait("batch mode with nsfw switch", func() bool {
+		return h.app.dlg.addSource.mode == 1 && h.hasHit("标记为 NSFW")
+	})
+	h.typeInto("名称模板", "批量{num}")
+	h.typeInto("URL 模板", "https://example.com/b{num}.jpg")
+	h.click("+ 添加变量")
+	h.wait("batch var row added", func() bool { return len(h.app.dlg.addSource.batch.vars) == 1 })
+	h.typeInto("变量名", "num")
+	h.typeInto("取值（逗号或换行分隔）", "1, 2")
+	h.click("标记为 NSFW")
+	h.wait("batch nsfw preview", func() bool {
+		b := h.app.dlg.addSource.batch
+		return b.nsfw && h.hasText("将生成 2 条源")
+	})
+	h.click("添加")
+	h.wait("batch nsfw sources added", func() bool {
+		if h.app.dlg.addSource.open || len(h.ctl.LocalSources()) != 3 || !h.hasText("已添加 2 条源") {
+			return false
+		}
+		nsfwCount := 0
+		for _, s := range h.ctl.LocalSources() {
+			if s.NSFW {
+				nsfwCount++
+			}
+		}
+		return nsfwCount == 2 && h.hasHit("批量1") && h.hasHit("批量2") &&
+			h.hasText("正在显示 2 个 NSFW 源") && h.hasHit("隐藏 NSFW 源")
+	})
+}
+
 func TestBatchImportDialog(t *testing.T) {
 	h := newUIHarness(t, nil)
 	h.click("添加自定义源")
@@ -685,13 +785,16 @@ func TestBatchImportDialog(t *testing.T) {
 
 func TestExportSourcePackDialog(t *testing.T) {
 	h := newUIHarness(t, nil)
-	if _, err := h.ctl.AddLocalSource("导出一", "https://example.com/e1.jpg", model.MethodDirect, "", "风景"); err != nil {
+	if _, err := h.ctl.AddLocalSource("导出一", "https://example.com/e1.jpg", model.MethodDirect, "", "风景", false); err != nil {
 		t.Fatalf("seed source 1: %v", err)
 	}
-	if _, err := h.ctl.AddLocalSource("导出二", "https://example.com/e2.jpg", model.MethodDirect, "", ""); err != nil {
+	if _, err := h.ctl.AddLocalSource("导出二", "https://example.com/e2.jpg", model.MethodDirect, "", "", true); err != nil {
 		t.Fatalf("seed source 2: %v", err)
 	}
-	h.wait("seeded sources shown", func() bool { return h.hasHit("导出一") && h.hasHit("导出二") })
+	if err := h.ctl.UpdateSettings(func(st *model.Settings) error { st.ShowNSFW = true; return nil }); err != nil {
+		t.Fatalf("show nsfw: %v", err)
+	}
+	h.wait("seeded sources shown", func() bool { return h.app.st.ShowNSFW && h.hasHit("导出一") && h.hasHit("导出二") })
 	h.click("导出为源包")
 	h.wait("export dialog opens", func() bool {
 		return h.app.dlg.export.open && h.hasHit("包 ID") && h.hasHit("导出…")
@@ -773,11 +876,17 @@ func TestExportSourcePackDialog(t *testing.T) {
 		sp.Sources[0].Method != model.MethodDirect {
 		t.Fatalf("unexpected exported source 0: %+v", sp.Sources[0])
 	}
-	if sp.Sources[1].Name != "导出二" || sp.Sources[1].Group != model.DefaultGroup || sp.Sources[1].URL != "https://example.com/e2.jpg" {
+	if sp.Sources[1].Name != "导出二" || sp.Sources[1].Group != model.DefaultGroup || sp.Sources[1].URL != "https://example.com/e2.jpg" || !sp.Sources[1].NSFW {
 		t.Fatalf("unexpected exported source 1: %+v", sp.Sources[1])
+	}
+	if sp.Sources[0].NSFW {
+		t.Fatalf("unexpected exported source 0 nsfw: %+v", sp.Sources[0])
 	}
 	if strings.Contains(string(raw), `"enabled"`) {
 		t.Fatalf("exported pack must not contain enabled: %s", raw)
+	}
+	if !strings.Contains(string(raw), `"nsfw": true`) || strings.Count(string(raw), `"nsfw"`) != 1 {
+		t.Fatalf("exported pack must keep the NSFW mark: %s", raw)
 	}
 }
 
@@ -934,7 +1043,7 @@ func TestFetchWallpaperHomePage(t *testing.T) {
 	t.Cleanup(openGate)
 	h := newUIHarness(t, nil)
 
-	src, err := h.ctl.AddLocalSource("测试源", srv.URL+"/ok.png", model.MethodDirect, "", "风景")
+	src, err := h.ctl.AddLocalSource("测试源", srv.URL+"/ok.png", model.MethodDirect, "", "风景", false)
 	if err != nil {
 		t.Fatalf("add source: %v", err)
 	}
@@ -963,7 +1072,7 @@ func TestFetchWallpaperHomePage(t *testing.T) {
 	}
 
 	// 失败：HTTP 500
-	bad, err := h.ctl.AddLocalSource("坏源", srv.URL+"/fail.png", model.MethodDirect, "", "")
+	bad, err := h.ctl.AddLocalSource("坏源", srv.URL+"/fail.png", model.MethodDirect, "", "", false)
 	if err != nil {
 		t.Fatalf("add bad source: %v", err)
 	}

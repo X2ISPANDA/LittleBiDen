@@ -34,7 +34,7 @@ var iconPNG []byte
 const (
 	// appID 是单实例标识，也是默认数据目录名（%APPDATA%\littleBiden）。
 	appID      = "littleBiden"
-	appVersion = "0.1.1"
+	appVersion = "0.1.2"
 	publisher  = "X2ISPANDA"
 
 	// iconLimit 是运行时保留的窗口/托盘图标边长（像素）；1024 的母图按面积缩小，

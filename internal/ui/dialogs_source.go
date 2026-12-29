@@ -27,6 +27,7 @@ type batchState struct {
 	method   model.Method
 	jsonPath string
 	group    string
+	nsfw     bool
 	mode     source.BatchMode
 	vars     []batchVarRow
 
@@ -58,6 +59,7 @@ type addSourceDialog struct {
 	method   model.Method
 	jsonPath string
 	group    string
+	nsfw     bool
 	batch    batchState
 	imp      importState
 	err      error
@@ -73,6 +75,7 @@ type editSourceDialog struct {
 	jsonPath string
 	group    string
 	enabled  bool
+	nsfw     bool
 	testing  bool
 	testMsg  string
 	testOK   bool
@@ -107,6 +110,7 @@ func (a *App) openEditSource(s model.Source) {
 		jsonPath: s.JSONPath,
 		group:    s.Group,
 		enabled:  s.Enabled,
+		nsfw:     s.NSFW,
 	}
 }
 
@@ -128,7 +132,14 @@ func (a *App) batchPreview(b *batchState) ([]model.Source, error) {
 	if b.method == model.MethodJSON {
 		jp = strings.TrimSpace(b.jsonPath)
 	}
-	return source.Expand(b.nameTpl, b.urlTpl, jp, b.group, vars, b.mode)
+	srcs, err := source.Expand(b.nameTpl, b.urlTpl, jp, b.group, vars, b.mode)
+	if err != nil {
+		return nil, err
+	}
+	for i := range srcs {
+		srcs[i].NSFW = b.nsfw
+	}
+	return srcs, nil
 }
 
 func (a *App) addSourceModal() {
@@ -287,6 +298,8 @@ func (a *App) addSourceSingleBody(d *addSourceDialog) {
 	if d.method == model.MethodJSON {
 		ui.TextField(&d.jsonPath, a.t("field.jsonPath"), a.t("field.jsonPath.placeholder"))
 	}
+	ui.Switch(&d.nsfw, a.t("field.nsfw"))
+	ui.Wrap(a.t("field.nsfwHint")).Muted().Small().OverflowWrap(ui.OverflowWrapAnywhere)
 }
 
 func (a *App) addSourceBatchBody(d *addSourceDialog) {
@@ -305,6 +318,8 @@ func (a *App) addSourceBatchBody(d *addSourceDialog) {
 			if b.method == model.MethodJSON {
 				ui.TextField(&b.jsonPath, a.t("field.jsonPath"), a.t("field.jsonPath.placeholder"))
 			}
+			ui.Switch(&b.nsfw, a.t("field.nsfw"))
+			ui.Wrap(a.t("field.nsfwHint")).Muted().Small().OverflowWrap(ui.OverflowWrapAnywhere)
 			ui.Text(a.t("batch.section.vars")).Bold()
 			for i := range b.vars {
 				v := &b.vars[i]
@@ -515,7 +530,7 @@ func (a *App) submitAddSource(d *addSourceDialog) {
 		if d.method != model.MethodJSON {
 			jp = ""
 		}
-		if _, err := a.ctl.AddLocalSource(strings.TrimSpace(d.name), strings.TrimSpace(d.url), d.method, jp, strings.TrimSpace(d.group)); err != nil {
+		if _, err := a.ctl.AddLocalSource(strings.TrimSpace(d.name), strings.TrimSpace(d.url), d.method, jp, strings.TrimSpace(d.group), d.nsfw); err != nil {
 			d.err = err
 			return
 		}
@@ -552,6 +567,8 @@ func (a *App) editSourceModal() {
 			ui.TextField(&d.jsonPath, a.t("field.jsonPath"), a.t("field.jsonPath.placeholder"))
 		}
 		ui.Switch(&d.enabled, a.t("field.enabled"))
+		ui.Switch(&d.nsfw, a.t("field.nsfw"))
+		ui.Wrap(a.t("field.nsfwHint")).Muted().Small().OverflowWrap(ui.OverflowWrapAnywhere)
 		ui.Row().Gap(10).Items(ui.Center).Children(func() {
 			testLabel := a.t("dlg.editSource.test")
 			if d.testing {
@@ -610,6 +627,7 @@ func (a *App) editSourceModal() {
 			}
 			src.Group = strings.TrimSpace(d.group)
 			src.Enabled = d.enabled
+			src.NSFW = d.nsfw
 			if err := a.ctl.UpdateLocalSource(src); err != nil {
 				d.err = err
 				return

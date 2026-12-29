@@ -60,14 +60,15 @@ func (c *Controller) localIDsLocked() map[string]bool {
 	return ids
 }
 
-// AddLocalSource 校验并新增一条本地自定义源。
-func (c *Controller) AddLocalSource(name, rawURL string, method model.Method, jsonPath, group string) (model.Source, error) {
+// AddLocalSource 校验并新增一条本地自定义源；nsfw 为 true 时标记为 NSFW（默认在主页隐藏）。
+func (c *Controller) AddLocalSource(name, rawURL string, method model.Method, jsonPath, group string, nsfw bool) (model.Source, error) {
 	src := model.Source{
 		Name:     name,
 		URL:      rawURL,
 		Method:   model.Method(strings.ToLower(strings.TrimSpace(string(method)))),
 		JSONPath: jsonPath,
 		Group:    group,
+		NSFW:     nsfw,
 		Enabled:  true,
 	}
 	normalizeLocalSource(&src)

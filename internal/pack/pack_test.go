@@ -243,23 +243,27 @@ func TestBuildExportRules(t *testing.T) {
 	if len(p.Sources) != 2 {
 		t.Fatalf("expected only 2 local sources, got %d", len(p.Sources))
 	}
-	if p.Sources[0].Group != "风景" || p.Sources[0].NSFW || len(p.Sources[0].Tags) != 0 || p.Sources[1].Group != model.DefaultGroup {
+	if p.Sources[0].Group != "风景" || !p.Sources[0].NSFW || p.Sources[1].NSFW || len(p.Sources[0].Tags) != 0 || p.Sources[1].Group != model.DefaultGroup {
 		t.Fatalf("export entries wrong: %+v", p.Sources)
 	}
-	// 不写入 enabled 字段。
+	// 不写入 enabled 字段；NSFW 标记保留（仅 true 写出）。
 	raw, err := Marshal(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(raw), "enabled") || strings.Contains(string(raw), "nsfw") {
-		t.Fatalf("export must not contain enabled/nsfw: %s", raw)
+	if strings.Contains(string(raw), "enabled") {
+		t.Fatalf("export must not contain enabled: %s", raw)
+	}
+	if got := strings.Count(string(raw), `"nsfw"`); got != 1 {
+		t.Fatalf("export must contain nsfw only for the NSFW source, got %d: %s", got, raw)
 	}
 	// 导出 → 订阅校验闭环。
 	back, warns, err := ParseAndValidate(raw, 0)
 	if err != nil || len(warns) != 0 {
 		t.Fatalf("export did not round-trip: err=%v warns=%v", err, warns)
 	}
-	if len(back.Sources) != 2 || back.Sources[0].ID != "local-aaa111" || back.Sources[1].Method != model.MethodJSON || back.Sources[1].JSONPath != "img" {
+	if len(back.Sources) != 2 || back.Sources[0].ID != "local-aaa111" || !back.Sources[0].NSFW || back.Sources[1].NSFW ||
+		back.Sources[1].Method != model.MethodJSON || back.Sources[1].JSONPath != "img" {
 		t.Fatalf("round-trip content mismatch: %+v", back.Sources)
 	}
 }

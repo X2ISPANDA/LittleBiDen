@@ -33,7 +33,7 @@ func TestAddLocalSourceValidation(t *testing.T) {
 		{"分组过长", "源", "https://example.com/a.jpg", model.MethodDirect, "", strings.Repeat("g", 41), "group_too_long"},
 	}
 	for _, c := range cases {
-		_, err := ctrl.AddLocalSource(c.name, c.url, c.method, c.jsonPath, c.group)
+		_, err := ctrl.AddLocalSource(c.name, c.url, c.method, c.jsonPath, c.group, false)
 		if codedCode(err) != c.code {
 			t.Errorf("%s: err = %v (code %q), want %q", c.desc, err, codedCode(err), c.code)
 		}
@@ -46,7 +46,7 @@ func TestAddLocalSourceValidation(t *testing.T) {
 	}
 
 	// 直链源的 json_path 被忽略 → 合法；分组缺省为 Default。
-	src, err := ctrl.AddLocalSource("直链", "https://example.com/a.jpg", model.MethodDirect, strings.Repeat("p", 400), "")
+	src, err := ctrl.AddLocalSource("直链", "https://example.com/a.jpg", model.MethodDirect, strings.Repeat("p", 400), "", false)
 	if err != nil {
 		t.Fatalf("direct source with junk json_path should be accepted: %v", err)
 	}
@@ -161,6 +161,56 @@ func TestLocalSourceCRUD(t *testing.T) {
 	disk, _ = store.New(env.dir).LoadSources()
 	if len(disk) != 1 || disk[0].ID != b.ID {
 		t.Errorf("delete not persisted: %+v", disk)
+	}
+}
+
+func TestLocalSourceNSFWFlag(t *testing.T) {
+	env := newEnv(t)
+	ctrl := env.ctrl
+
+	// 新增时标记 NSFW，写入 sources.json。
+	src, err := ctrl.AddLocalSource("NSFW源", "https://example.com/nsfw.jpg", model.MethodDirect, "", "人物", true)
+	if err != nil || !src.NSFW {
+		t.Fatalf("AddLocalSource(nsfw=true) = %+v, %v", src, err)
+	}
+	disk, warns := store.New(env.dir).LoadSources()
+	if len(warns) != 0 || len(disk) != 1 || !disk[0].NSFW {
+		t.Fatalf("nsfw flag not persisted: %+v warns=%v", disk, warns)
+	}
+	if merged := ctrl.Sources(); len(merged) != 1 || !merged[0].NSFW {
+		t.Fatalf("nsfw flag missing from merged sources: %+v", merged)
+	}
+
+	// 编辑取消 NSFW 标记。
+	src.NSFW = false
+	src.Name = "NSFW源改"
+	if err := ctrl.UpdateLocalSource(src); err != nil {
+		t.Fatalf("UpdateLocalSource: %v", err)
+	}
+	if ctrl.LocalSources()[0].NSFW || ctrl.LocalSources()[0].Name != "NSFW源改" {
+		t.Errorf("nsfw flag should be cleared: %+v", ctrl.LocalSources()[0])
+	}
+	disk, _ = store.New(env.dir).LoadSources()
+	if disk[0].NSFW || disk[0].Name != "NSFW源改" {
+		t.Errorf("cleared nsfw flag not persisted: %+v", disk)
+	}
+
+	// 批量加入保留各自的 NSFW 标记。
+	if n, err := ctrl.AddBatchSources([]model.Source{
+		{Name: "批量普通", URL: "https://example.com/b1.jpg", Method: model.MethodDirect},
+		{Name: "批量NSFW", URL: "https://example.com/b2.jpg", Method: model.MethodDirect, NSFW: true},
+	}); err != nil || n != 2 {
+		t.Fatalf("AddBatchSources = %d, %v", n, err)
+	}
+	list := ctrl.LocalSources()
+	if len(list) != 3 || list[1].NSFW || !list[2].NSFW {
+		t.Fatalf("batch nsfw flags = %+v", list)
+	}
+
+	// 复制为我的源保留 NSFW 标记。
+	cp, err := ctrl.CopySourceAsLocal(list[2].ID, "（副本）")
+	if err != nil || !cp.NSFW || cp.Name != "批量NSFW（副本）" {
+		t.Fatalf("CopySourceAsLocal = %+v, %v", cp, err)
 	}
 }
 
