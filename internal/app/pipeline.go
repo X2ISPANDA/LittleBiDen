@@ -165,9 +165,26 @@ func (c *Controller) progress(job uint64, stage string, fraction float64, reason
 
 // needsStaticTranscode 报告图片格式在设为桌面壁纸前是否需要转为静态 JPEG：
 // WebP 不保证所有系统都能直接用作壁纸；GIF 等动图会被 Windows 桌面壁纸停在
-// 首帧（或显示异常），而系统壁纸本身不支持播放动画，因此统一取首帧编码为 JPEG。
+// 首帧（或显示异常），而系统壁纸本身不支持播放动画，因此统一取首帧编码为 JPEG，
+// 作为静态壁纸（也是动态壁纸层不可用或应用退出后的回退）。多帧 GIF 另由动态壁纸层播放。
 func needsStaticTranscode(format string) bool {
 	return format == "webp" || format == "gif"
+}
+
+// decodeAnimatedGIF 把数据解码为多帧 GIF 动画；不是 GIF、解码失败或只有一帧时返回 nil。
+func (c *Controller) decodeAnimatedGIF(data []byte, format string) *imagex.Animation {
+	if format != "gif" {
+		return nil
+	}
+	anim, err := imagex.DecodeGIFAnimation(data)
+	if err != nil {
+		c.logf("decode gif animation: %v", err)
+		return nil
+	}
+	if len(anim.Frames) <= 1 {
+		return nil
+	}
+	return anim
 }
 
 // pipeline 依次完成：解析源地址 → 下载图片 → 读取尺寸并生成预览 → 设置桌面壁纸。
@@ -202,8 +219,10 @@ func (c *Controller) pipeline(ctx context.Context, job uint64, src model.Source,
 
 	// WebP 不保证能被 Windows 桌面壁纸直接使用（部分系统缺少 WebP 扩展），
 	// GIF 会被 Windows 桌面壁纸停在首帧；两者在保存前都取首帧转为 JPEG。
-	data := dl.Data
+	// 多帧 GIF 同时保留原始动图文件，由桌面动态壁纸层播放。
 	format := imagex.DetectFormat(dl.Data, dl.ContentType)
+	anim := c.decodeAnimatedGIF(dl.Data, format)
+	data := dl.Data
 	if needsStaticTranscode(format) {
 		jpg, jerr := imagex.ToJPEG(dl.Data)
 		if jerr != nil {
@@ -230,26 +249,56 @@ func (c *Controller) pipeline(ctx context.Context, job uint64, src model.Source,
 	if err := store.WriteFileAtomic(path, data, 0o644); err != nil {
 		return Wallpaper{}, err
 	}
+	animPath := ""
+	if anim != nil {
+		animPath = uniqueWallpaperPath(dir, c.now(), ".gif")
+		if werr := store.WriteFileAtomic(animPath, dl.Data, 0o644); werr != nil {
+			c.logf("save animated wallpaper: %v", werr)
+			anim = nil
+			animPath = ""
+		}
+	}
 
 	if !c.progress(job, StageApply, 0.85, reason) {
 		_ = os.Remove(path)
+		if animPath != "" {
+			_ = os.Remove(animPath)
+		}
 		return Wallpaper{}, canceled
 	}
 	dec, err := c.plat.SetWallpaper(path, info.Width, info.Height)
 	if err != nil {
 		_ = os.Remove(path)
+		if animPath != "" {
+			_ = os.Remove(animPath)
+		}
 		return Wallpaper{}, err
 	}
+	activeAnim := ""
+	if anim != nil {
+		if perr := c.plat.PlayAnimatedWallpaper(anim); perr != nil {
+			c.logf("play animated wallpaper: %v", perr)
+			c.plat.StopAnimatedWallpaper()
+			if animPath != "" {
+				_ = os.Remove(animPath)
+			}
+		} else {
+			activeAnim = animPath
+		}
+	} else {
+		c.plat.StopAnimatedWallpaper()
+	}
 	wp := Wallpaper{
-		Path:      path,
-		Name:      src.Name,
-		Group:     src.Group,
-		Width:     info.Width,
-		Height:    info.Height,
-		Style:     dec,
-		Thumb:     thumb,
-		SourceKey: src.Key(),
-		Reason:    reason,
+		Path:          path,
+		AnimationPath: activeAnim,
+		Name:          src.Name,
+		Group:         src.Group,
+		Width:         info.Width,
+		Height:        info.Height,
+		Style:         dec,
+		Thumb:         thumb,
+		SourceKey:     src.Key(),
+		Reason:        reason,
 	}
 	if err := c.commitWallpaper(wp); err != nil {
 		return Wallpaper{}, err
@@ -287,6 +336,7 @@ func (c *Controller) commitWallpaper(wp Wallpaper) error {
 	c.settings.LastWallpaperName = wp.Name
 	c.settings.LastWallpaperGroup = wp.Group
 	c.settings.LastWallpaperDims = model.FormatDims(wp.Width, wp.Height)
+	c.settings.LastWallpaperAnimation = wp.AnimationPath
 	w := wp
 	c.current = &w
 	return c.st.SaveSettings(c.settings)
@@ -402,12 +452,23 @@ func (c *Controller) loadCurrentWallpaper() (Wallpaper, error) {
 		return Wallpaper{}, err
 	}
 	wp := Wallpaper{
-		Path:      p,
-		Width:     info.Width,
-		Height:    info.Height,
-		Thumb:     thumb,
-		IsCurrent: true,
-		Reason:    ReasonManual,
+		Path:          p,
+		AnimationPath: "",
+		Width:         info.Width,
+		Height:        info.Height,
+		Thumb:         thumb,
+		IsCurrent:     true,
+		Reason:        ReasonManual,
+	}
+	// 若当前桌面壁纸就是我们上次设置的静态回退图，保留正在播放的动态壁纸层。
+	c.mu.Lock()
+	lastPath := c.settings.LastWallpaper
+	lastAnim := strings.TrimSpace(c.settings.LastWallpaperAnimation)
+	c.mu.Unlock()
+	if lastAnim != "" && sameWallpaperPath(p, lastPath) && fileExists(lastAnim) {
+		wp.AnimationPath = lastAnim
+	} else {
+		c.plat.StopAnimatedWallpaper()
 	}
 	if err := c.commitWallpaper(wp); err != nil {
 		return Wallpaper{}, err
@@ -436,8 +497,11 @@ func (c *Controller) SetWallpaperFromFile(path string, meta WallpaperMeta) error
 	}
 	// GIF/WebP 不能直接可靠地作为 Windows 桌面壁纸（GIF 会停在首帧）：先取首帧
 	// 转为 JPEG 写入壁纸目录，再设置转码后的文件；收藏里的原文件保持不变。
+	// 多帧 GIF 另由动态壁纸层播放原动图。
+	format := imagex.DetectFormat(data, "")
+	anim := c.decodeAnimatedGIF(data, format)
 	wallpaperPath := path
-	if needsStaticTranscode(imagex.DetectFormat(data, "")) {
+	if needsStaticTranscode(format) {
 		jpg, jerr := imagex.ToJPEG(data)
 		if jerr != nil {
 			return jerr
@@ -460,16 +524,28 @@ func (c *Controller) SetWallpaperFromFile(path string, meta WallpaperMeta) error
 		}
 		return err
 	}
+	activeAnim := ""
+	if anim != nil {
+		if perr := c.plat.PlayAnimatedWallpaper(anim); perr != nil {
+			c.logf("play animated wallpaper: %v", perr)
+			c.plat.StopAnimatedWallpaper()
+		} else {
+			activeAnim = path
+		}
+	} else {
+		c.plat.StopAnimatedWallpaper()
+	}
 	wp := Wallpaper{
-		Path:      wallpaperPath,
-		Name:      meta.Name,
-		Group:     meta.Group,
-		Width:     info.Width,
-		Height:    info.Height,
-		Style:     dec,
-		Thumb:     thumb,
-		SourceKey: meta.SourceKey,
-		Reason:    ReasonManual,
+		Path:          wallpaperPath,
+		AnimationPath: activeAnim,
+		Name:          meta.Name,
+		Group:         meta.Group,
+		Width:         info.Width,
+		Height:        info.Height,
+		Style:         dec,
+		Thumb:         thumb,
+		SourceKey:     meta.SourceKey,
+		Reason:        ReasonManual,
 	}
 	if err := c.commitWallpaper(wp); err != nil {
 		return err

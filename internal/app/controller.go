@@ -12,11 +12,13 @@ import (
 	"errors"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/X2ISPANDA/LittleBiDen/internal/imagex"
 	"github.com/X2ISPANDA/LittleBiDen/internal/model"
 	"github.com/X2ISPANDA/LittleBiDen/internal/platform"
 	"github.com/X2ISPANDA/LittleBiDen/internal/source"
@@ -43,16 +45,17 @@ const (
 
 // Wallpaper 描述"上一次壁纸"（当前预览）的完整信息。
 type Wallpaper struct {
-	Path      string
-	Name      string // 来源名；空表示来源未知（如"使用当前壁纸"）
-	Group     string // 来源分组
-	Width     int
-	Height    int
-	Style     platform.StyleDecision
-	Thumb     *gfx.Bitmap // 预览缩略图（可能为 nil）
-	SourceKey string      // 源的 Key；未知为空
-	Reason    Reason
-	IsCurrent bool // 来自"使用当前壁纸"
+	Path          string
+	AnimationPath string // 正在播放的动态壁纸源 GIF 路径；空表示静态壁纸
+	Name          string // 来源名；空表示来源未知（如"使用当前壁纸"）
+	Group         string // 来源分组
+	Width         int
+	Height        int
+	Style         platform.StyleDecision
+	Thumb         *gfx.Bitmap // 预览缩略图（可能为 nil）
+	SourceKey     string      // 源的 Key；未知为空
+	Reason        Reason
+	IsCurrent     bool // 来自"使用当前壁纸"
 }
 
 // Event 是控制器发给界面层的事件（均为值类型）。
@@ -245,10 +248,66 @@ func New(opts Options) (*Controller, error) {
 			}
 		}
 	}
+	c.restoreAnimatedWallpaper()
 	c.sched = newScheduler(c.after, c.scheduledTick)
 	c.applySchedule()
 	c.cleanupOldCache()
 	return c, nil
+}
+
+// restoreAnimatedWallpaper 在启动时恢复上次的动态壁纸：重新解码 GIF 并让平台层开始播放。
+// 动画文件缺失或已不是多帧 GIF 时清除记录；平台播放失败时保留记录以便下次重试。
+func (c *Controller) restoreAnimatedWallpaper() {
+	animPath := strings.TrimSpace(c.settings.LastWallpaperAnimation)
+	if c.current == nil {
+		if animPath != "" {
+			c.settings.LastWallpaperAnimation = ""
+			if err := c.st.SaveSettings(c.settings); err != nil {
+				c.logf("save settings: %v", err)
+			}
+		}
+		return
+	}
+	if animPath == "" {
+		return
+	}
+	data, err := os.ReadFile(animPath)
+	if err != nil {
+		c.logf("restore animated wallpaper: %v", err)
+		c.clearAnimationRecordLocked()
+		return
+	}
+	anim, err := imagex.DecodeGIFAnimation(data)
+	if err != nil || len(anim.Frames) <= 1 {
+		if err != nil {
+			c.logf("restore animated wallpaper: %v", err)
+		}
+		c.clearAnimationRecordLocked()
+		return
+	}
+	if err := c.plat.PlayAnimatedWallpaper(anim); err != nil {
+		c.logf("restore animated wallpaper: %v", err)
+		return
+	}
+	c.current.AnimationPath = animPath
+}
+
+// clearAnimationRecordLocked 清除 settings 中的动态壁纸记录并落盘（New 期间单线程调用）。
+func (c *Controller) clearAnimationRecordLocked() {
+	c.settings.LastWallpaperAnimation = ""
+	if err := c.st.SaveSettings(c.settings); err != nil {
+		c.logf("save settings: %v", err)
+	}
+}
+
+// sameWallpaperPath 判断两个路径是否指向同一文件路径（Windows 不区分大小写）。
+func sameWallpaperPath(a, b string) bool {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
 }
 
 // ParseDims 解析 "宽×高" 文本；非法返回 0, 0。
@@ -473,6 +532,7 @@ func (c *Controller) ResetSettings() error {
 	next.LastWallpaperName = old.LastWallpaperName
 	next.LastWallpaperGroup = old.LastWallpaperGroup
 	next.LastWallpaperDims = old.LastWallpaperDims
+	next.LastWallpaperAnimation = old.LastWallpaperAnimation
 	c.settings = next
 	if err := c.st.SaveSettings(c.settings); err != nil {
 		c.settings = old
@@ -489,9 +549,9 @@ func (c *Controller) ResetSettings() error {
 func (c *Controller) CleanCache() (int, error) {
 	c.mu.Lock()
 	wpDir := model.WallpaperDir(c.settings, c.st.Dir())
-	keep := ""
+	var keep []string
 	if c.current != nil {
-		keep = c.current.Path
+		keep = []string{c.current.Path, c.current.AnimationPath}
 	}
 	cacheDir := c.st.CacheDir()
 	c.mu.Unlock()
@@ -501,7 +561,7 @@ func (c *Controller) CleanCache() (int, error) {
 	if err != nil {
 		return total, model.Err("clean_failed", err.Error()).WithFallback("%v", err)
 	}
-	n, err = store.ClearDir(wpDir, keep)
+	n, err = store.ClearDir(wpDir, keep...)
 	total += n
 	if err != nil {
 		return total, model.Err("clean_failed", err.Error()).WithFallback("%v", err)
@@ -520,14 +580,14 @@ func (c *Controller) cleanupOldCache() {
 		days = model.DefaultCacheCleanupDays
 	}
 	wpDir := model.WallpaperDir(c.settings, c.st.Dir())
-	keep := ""
+	var keep []string
 	if c.current != nil {
-		keep = c.current.Path
+		keep = []string{c.current.Path, c.current.AnimationPath}
 	}
 	cacheDir := c.st.CacheDir()
 	c.mu.Unlock()
 	cutoff := c.now().Add(-time.Duration(days) * 24 * time.Hour)
-	if n, err := store.CleanDir(wpDir, cutoff, keep); err != nil {
+	if n, err := store.CleanDir(wpDir, cutoff, keep...); err != nil {
 		c.logf("clean old wallpapers: %v", err)
 	} else if n > 0 {
 		c.logf("cleaned %d old wallpaper file(s)", n)
@@ -593,4 +653,5 @@ func (c *Controller) Shutdown() {
 	if sched != nil {
 		sched.Stop()
 	}
+	c.plat.StopAnimatedWallpaper()
 }

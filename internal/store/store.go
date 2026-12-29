@@ -302,21 +302,21 @@ func readDirIfExists(dir string) ([]os.DirEntry, error) {
 	return nil, err
 }
 
-// CleanDir 删除 dir 下修改时间早于 cutoff 的文件，永不删除 keepAbs 指向的文件。
+// CleanDir 删除 dir 下修改时间早于 cutoff 的文件，永不删除 keepAbs 中任一文件。
 // 返回删除的文件数。目录不存在时返回 0。
-func CleanDir(dir string, cutoff time.Time, keepAbs string) (int, error) {
+func CleanDir(dir string, cutoff time.Time, keepAbs ...string) (int, error) {
 	entries, err := readDirIfExists(dir)
 	if err != nil {
 		return 0, err
 	}
-	keepAbs = filepath.Clean(keepAbs)
+	keep := normalizeKeepPaths(keepAbs)
 	removed := 0
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
 		}
 		full := filepath.Join(dir, e.Name())
-		if keepAbs != "" && strings.EqualFold(filepath.Clean(full), keepAbs) {
+		if isKeptPath(full, keep) {
 			continue
 		}
 		info, err := e.Info()
@@ -332,17 +332,17 @@ func CleanDir(dir string, cutoff time.Time, keepAbs string) (int, error) {
 	return removed, nil
 }
 
-// ClearDir 删除 dir 下除 keepAbs 以外的所有文件与子目录（用于"清理缓存"）。
-func ClearDir(dir, keepAbs string) (int, error) {
+// ClearDir 删除 dir 下除 keepAbs 中任一文件以外的所有文件与子目录（用于"清理缓存"）。
+func ClearDir(dir string, keepAbs ...string) (int, error) {
 	entries, err := readDirIfExists(dir)
 	if err != nil {
 		return 0, err
 	}
-	keepAbs = filepath.Clean(keepAbs)
+	keep := normalizeKeepPaths(keepAbs)
 	removed := 0
 	for _, e := range entries {
 		full := filepath.Join(dir, e.Name())
-		if keepAbs != "" && strings.EqualFold(filepath.Clean(full), keepAbs) {
+		if isKeptPath(full, keep) {
 			continue
 		}
 		if err := os.RemoveAll(full); err == nil {
@@ -350,4 +350,20 @@ func ClearDir(dir, keepAbs string) (int, error) {
 		}
 	}
 	return removed, nil
+}
+
+func normalizeKeepPaths(paths []string) map[string]bool {
+	keep := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		keep[strings.ToLower(filepath.Clean(p))] = true
+	}
+	return keep
+}
+
+func isKeptPath(full string, keep map[string]bool) bool {
+	return len(keep) > 0 && keep[strings.ToLower(filepath.Clean(full))]
 }

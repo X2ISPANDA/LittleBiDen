@@ -86,6 +86,10 @@ func (c *Controller) AddFavoriteFromCurrent(folder string) (model.Favorite, erro
 		return model.Favorite{}, model.Err("favorite_source_missing")
 	}
 	srcPath := wp.Path
+	// 动态壁纸收藏原始 GIF（保留动画），而不是桌面静态回退的 JPEG 首帧。
+	if ap := strings.TrimSpace(wp.AnimationPath); ap != "" && fileExists(ap) {
+		srcPath = ap
+	}
 	if !fileExists(srcPath) {
 		return model.Favorite{}, model.Err("favorite_source_missing")
 	}

@@ -5,6 +5,7 @@ package win
 
 import (
 	"os/exec"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -26,7 +27,10 @@ var (
 )
 
 // Controller 实现 platform.Controller。
-type Controller struct{}
+type Controller struct {
+	animMu sync.Mutex
+	anim   *animator
+}
 
 // New 返回 Windows 平台控制器。
 func New() *Controller { return &Controller{} }

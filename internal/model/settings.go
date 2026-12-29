@@ -70,24 +70,25 @@ const DefaultCacheCleanupDays = 7
 // Settings 是 settings.json 的内容。
 // WallpaperDir / FavoritesDir 为空字符串时表示使用默认值（<数据目录>/wallpapers、<数据目录>/favorites）。
 type Settings struct {
-	SchemaVersion      int    `json:"schema_version"`
-	Theme              string `json:"theme"`
-	Language           string `json:"language"`
-	AutoEnable         bool   `json:"auto_enable"`
-	Interval           string `json:"interval"`
-	SourceMode         string `json:"source_mode"`
-	SelectedGroup      string `json:"selected_group"`
-	SelectedSourceID   string `json:"selected_source_id"`
-	MinimizeOnStartup  bool   `json:"minimize_on_startup"`
-	WallpaperDir       string `json:"wallpaper_dir"`
-	FavoritesDir       string `json:"favorites_dir"`
-	CacheCleanupDays   int    `json:"cache_cleanup_days"`
-	ShowNSFW           bool   `json:"show_nsfw"`
-	AutoChangeNotify   string `json:"auto_change_notify"`
-	LastWallpaper      string `json:"last_wallpaper"`
-	LastWallpaperName  string `json:"last_wallpaper_name"`
-	LastWallpaperGroup string `json:"last_wallpaper_group"`
-	LastWallpaperDims  string `json:"last_wallpaper_dimensions"`
+	SchemaVersion          int    `json:"schema_version"`
+	Theme                  string `json:"theme"`
+	Language               string `json:"language"`
+	AutoEnable             bool   `json:"auto_enable"`
+	Interval               string `json:"interval"`
+	SourceMode             string `json:"source_mode"`
+	SelectedGroup          string `json:"selected_group"`
+	SelectedSourceID       string `json:"selected_source_id"`
+	MinimizeOnStartup      bool   `json:"minimize_on_startup"`
+	WallpaperDir           string `json:"wallpaper_dir"`
+	FavoritesDir           string `json:"favorites_dir"`
+	CacheCleanupDays       int    `json:"cache_cleanup_days"`
+	ShowNSFW               bool   `json:"show_nsfw"`
+	AutoChangeNotify       string `json:"auto_change_notify"`
+	LastWallpaper          string `json:"last_wallpaper"`
+	LastWallpaperName      string `json:"last_wallpaper_name"`
+	LastWallpaperGroup     string `json:"last_wallpaper_group"`
+	LastWallpaperDims      string `json:"last_wallpaper_dimensions"`
+	LastWallpaperAnimation string `json:"last_wallpaper_animation"`
 }
 
 // DefaultSettings 返回全新安装时的默认设置。

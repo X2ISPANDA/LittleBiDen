@@ -529,8 +529,8 @@ func TestFetchPipelineTranscodesWebP(t *testing.T) {
 	}
 }
 
-// 动图 GIF 不能直接作为 Windows 桌面壁纸（系统只会停在首帧）：取图流水线应把
-// 首帧转成 JPEG 保存并设置，而不是把 .gif 原样交给系统。
+// 动图 GIF 不能直接作为 Windows 桌面壁纸（系统只会停在首帧）：取图流水线把首帧转成
+// JPEG 保存并设置为静态回退，同时把原始动图存入壁纸目录并交给动态壁纸层播放。
 func TestFetchPipelineTranscodesGIFToStaticJPEG(t *testing.T) {
 	env := newEnv(t)
 	ctrl := env.ctrl
@@ -546,6 +546,10 @@ func TestFetchPipelineTranscodesGIFToStaticJPEG(t *testing.T) {
 	wantPath := filepath.Join(env.dir, "wallpapers", "wallpaper-20261229-100000.jpg")
 	if wp.Path != wantPath {
 		t.Fatalf("wallpaper path = %q, want %q", wp.Path, wantPath)
+	}
+	wantAnim := filepath.Join(env.dir, "wallpapers", "wallpaper-20261229-100000.gif")
+	if wp.AnimationPath != wantAnim {
+		t.Fatalf("animation path = %q, want %q", wp.AnimationPath, wantAnim)
 	}
 	if wp.Width != 64 || wp.Height != 36 {
 		t.Errorf("dims = %dx%d, want 64x36", wp.Width, wp.Height)
@@ -564,6 +568,31 @@ func TestFetchPipelineTranscodesGIFToStaticJPEG(t *testing.T) {
 	}
 	if wp.Thumb == nil || wp.Thumb.Width != 64 || wp.Thumb.Height != 36 {
 		t.Errorf("thumbnail = %+v", wp.Thumb)
+	}
+	// 原始动图被完整保存并交给动态壁纸层播放。
+	animBytes, err := os.ReadFile(wantAnim)
+	if err != nil {
+		t.Fatalf("animation file: %v", err)
+	}
+	animInfo, err := imagex.Probe(animBytes)
+	if err != nil || animInfo.Format != "gif" || animInfo.Width != 64 || animInfo.Height != 36 {
+		t.Fatalf("saved animation is not the original gif: info=%+v err=%v", animInfo, err)
+	}
+	anims := env.plat.animations()
+	if len(anims) != 1 || anims[0] == nil {
+		t.Fatalf("PlayAnimatedWallpaper calls = %v, want 1", anims)
+	}
+	if anims[0].Width != 64 || anims[0].Height != 36 || len(anims[0].Frames) != 2 {
+		t.Errorf("played animation = %dx%d %d frames, want 64x36 2 frames", anims[0].Width, anims[0].Height, len(anims[0].Frames))
+	}
+	if got := env.plat.animStops(); got != 0 {
+		t.Errorf("StopAnimatedWallpaper calls = %d, want 0", got)
+	}
+	if sw := ctrl.Settings(); sw.LastWallpaperAnimation != wantAnim {
+		t.Errorf("settings.LastWallpaperAnimation = %q, want %q", sw.LastWallpaperAnimation, wantAnim)
+	}
+	if cur, ok := ctrl.CurrentWallpaper(); !ok || cur.AnimationPath != wantAnim {
+		t.Errorf("CurrentWallpaper = %+v ok=%v, want animation %q", cur, ok, wantAnim)
 	}
 }
 
@@ -848,8 +877,14 @@ func TestSetWallpaperFromFileTranscodesGIFAndWebP(t *testing.T) {
 		t.Fatalf("expected 1 FetchDone, got %s", describeEvents(env.snapshot()))
 	}
 	d := dones[0]
-	if d.Wallpaper.Path != wantPath || d.Wallpaper.Name != "动图收藏" || d.Wallpaper.Width != 48 || d.Wallpaper.Height != 30 || d.Wallpaper.Thumb == nil {
+	if d.Wallpaper.Path != wantPath || d.Wallpaper.AnimationPath != gifPath || d.Wallpaper.Name != "动图收藏" || d.Wallpaper.Width != 48 || d.Wallpaper.Height != 30 || d.Wallpaper.Thumb == nil {
 		t.Errorf("FetchDone = %+v", d)
+	}
+	if anims := env.plat.animations(); len(anims) != 1 || anims[0].Width != 48 || len(anims[0].Frames) != 2 {
+		t.Errorf("PlayAnimatedWallpaper calls = %v", anims)
+	}
+	if got := env.plat.animStops(); got != 0 {
+		t.Errorf("StopAnimatedWallpaper calls = %d, want 0", got)
 	}
 	saved, err := os.ReadFile(wantPath)
 	if err != nil {
@@ -861,11 +896,11 @@ func TestSetWallpaperFromFileTranscodesGIFAndWebP(t *testing.T) {
 	if orig, _ := os.ReadFile(gifPath); !bytes.Equal(orig, gifBytes) {
 		t.Errorf("favorite source gif was modified")
 	}
-	if cur, ok := ctrl.CurrentWallpaper(); !ok || cur.Path != wantPath {
-		t.Errorf("CurrentWallpaper = %+v ok=%v, want path %q", cur, ok, wantPath)
+	if cur, ok := ctrl.CurrentWallpaper(); !ok || cur.Path != wantPath || cur.AnimationPath != gifPath {
+		t.Errorf("CurrentWallpaper = %+v ok=%v, want path %q animation %q", cur, ok, wantPath, gifPath)
 	}
-	if sw := ctrl.Settings(); sw.LastWallpaper != wantPath {
-		t.Errorf("settings.LastWallpaper = %q, want %q", sw.LastWallpaper, wantPath)
+	if sw := ctrl.Settings(); sw.LastWallpaper != wantPath || sw.LastWallpaperAnimation != gifPath {
+		t.Errorf("settings last wallpaper = %q animation = %q, want %q / %q", sw.LastWallpaper, sw.LastWallpaperAnimation, wantPath, gifPath)
 	}
 	calls := env.plat.calls()
 	if len(calls) != 1 || calls[0].path != wantPath || calls[0].w != 48 || calls[0].h != 30 {
@@ -891,6 +926,19 @@ func TestSetWallpaperFromFileTranscodesGIFAndWebP(t *testing.T) {
 	}
 	if info, ierr := imagex.Probe(webpSaved); ierr != nil || info.Format != "jpeg" {
 		t.Fatalf("saved webp is not a transcoded jpeg: info=%+v err=%v", info, ierr)
+	}
+	// WebP 是静态壁纸：停止此前的动态壁纸层，且不再播放动画。
+	if anims := env.plat.animations(); len(anims) != 1 {
+		t.Errorf("PlayAnimatedWallpaper calls after webp = %d, want 1", len(anims))
+	}
+	if got := env.plat.animStops(); got != 1 {
+		t.Errorf("StopAnimatedWallpaper calls after webp = %d, want 1", got)
+	}
+	if cur, _ := ctrl.CurrentWallpaper(); cur.AnimationPath != "" {
+		t.Errorf("webp current AnimationPath = %q, want empty", cur.AnimationPath)
+	}
+	if sw := ctrl.Settings(); sw.LastWallpaperAnimation != "" {
+		t.Errorf("settings.LastWallpaperAnimation after webp = %q, want empty", sw.LastWallpaperAnimation)
 	}
 
 	// 平台设置失败：返回错误并删除本次生成的转码文件，当前壁纸保持不变。

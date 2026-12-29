@@ -1,5 +1,7 @@
-// Package platform 定义小壁登与操作系统交互的抽象接口（壁纸、主屏尺寸、开机自启、打开文件夹）。
+// Package platform 定义小壁登与操作系统交互的抽象接口（壁纸、动态壁纸、主屏尺寸、开机自启、打开文件夹）。
 package platform
+
+import "github.com/X2ISPANDA/LittleBiDen/internal/imagex"
 
 // 桌面样式标识。
 const (
@@ -19,6 +21,11 @@ type StyleDecision struct {
 type Controller interface {
 	// SetWallpaper 把 absPath 设为桌面壁纸（持久化），并按图片尺寸与主屏分辨率自动选择样式。
 	SetWallpaper(absPath string, imgW, imgH int) (StyleDecision, error)
+	// PlayAnimatedWallpaper 在桌面图标下层播放动画壁纸（anim 非 nil），替换正在播放的动画；
+	// 动画层独立于系统静态壁纸，应用退出后桌面回落到 SetWallpaper 设置的静态图片。
+	PlayAnimatedWallpaper(anim *imagex.Animation) error
+	// StopAnimatedWallpaper 停止并销毁动态壁纸渲染层（不影响已设置的静态壁纸）。
+	StopAnimatedWallpaper()
 	// CurrentWallpaper 返回当前桌面壁纸文件路径；系统自带壁纸或文件不存在时返回 ("", false)。
 	CurrentWallpaper() (string, bool)
 	// ScreenSize 返回主屏分辨率（像素）。

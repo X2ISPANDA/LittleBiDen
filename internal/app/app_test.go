@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/X2ISPANDA/LittleBiDen/internal/imagex"
 	"github.com/X2ISPANDA/LittleBiDen/internal/model"
 	"github.com/X2ISPANDA/LittleBiDen/internal/platform"
 	"github.com/X2ISPANDA/LittleBiDen/internal/store"
@@ -36,6 +37,9 @@ type fakePlatform struct {
 	openErr    error
 	onSetHook  func(absPath string)
 	setBlockCh chan struct{} // 非 nil 时 SetWallpaper 阻塞直到关闭
+	playErr    error
+	playCalls  []*imagex.Animation
+	stopAnims  int
 }
 
 func newFakePlatform() *fakePlatform {
@@ -61,6 +65,34 @@ func (p *fakePlatform) SetWallpaper(absPath string, imgW, imgH int) (platform.St
 	p.setCalls = append(p.setCalls, setCall{absPath, imgW, imgH})
 	p.current = absPath
 	return platform.DecideStyle(imgW, imgH, p.screenW, p.screenH), nil
+}
+
+func (p *fakePlatform) PlayAnimatedWallpaper(anim *imagex.Animation) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.playErr != nil {
+		return p.playErr
+	}
+	p.playCalls = append(p.playCalls, anim)
+	return nil
+}
+
+func (p *fakePlatform) StopAnimatedWallpaper() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stopAnims++
+}
+
+func (p *fakePlatform) animations() []*imagex.Animation {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]*imagex.Animation(nil), p.playCalls...)
+}
+
+func (p *fakePlatform) animStops() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.stopAnims
 }
 
 func (p *fakePlatform) CurrentWallpaper() (string, bool) {

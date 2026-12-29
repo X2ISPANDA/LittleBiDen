@@ -18,6 +18,7 @@ import (
 	"time"
 
 	core "github.com/X2ISPANDA/LittleBiDen/internal/app"
+	"github.com/X2ISPANDA/LittleBiDen/internal/imagex"
 	"github.com/X2ISPANDA/LittleBiDen/internal/model"
 	"github.com/X2ISPANDA/LittleBiDen/internal/platform"
 	"github.com/X2ISPANDA/LittleBiDen/internal/source"
@@ -61,6 +62,14 @@ func (p *uiFakePlatform) SetWallpaper(absPath string, imgW, imgH int) (platform.
 	p.current = absPath
 	return platform.DecideStyle(imgW, imgH, p.screenW, p.screenH), nil
 }
+
+func (p *uiFakePlatform) PlayAnimatedWallpaper(anim *imagex.Animation) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return nil
+}
+
+func (p *uiFakePlatform) StopAnimatedWallpaper() {}
 
 func (p *uiFakePlatform) CurrentWallpaper() (string, bool) {
 	p.mu.Lock()

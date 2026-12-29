@@ -135,7 +135,7 @@ func TestAllErrorCodesTranslated(t *testing.T) {
 	}
 	// 内置错误码：错误模块自身的错误应被扫到；再补上文档列出的完整清单兜底。
 	required := []string{
-		"autostart_read_failed", "autostart_write_failed", "bad_redirect", "bad_url",
+		"animated_wallpaper_failed", "animation_too_large", "autostart_read_failed", "autostart_write_failed", "bad_redirect", "bad_url",
 		"batch_align_mismatch", "batch_empty_result", "batch_name_empty", "batch_too_many",
 		"batch_unknown_var", "batch_url_empty", "batch_var_dup", "batch_var_name_empty",
 		"batch_var_name_invalid", "batch_var_no_values", "canceled", "clean_failed",
