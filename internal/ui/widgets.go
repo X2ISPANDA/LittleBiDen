@@ -40,6 +40,17 @@ func (a *App) toastErr(title string, err error) {
 	a.toast(title, a.lang.ErrorText(err), ui.ToastError)
 }
 
+// openExternalURL 在系统默认浏览器中打开外部链接，失败时弹出提示并记录日志。
+func (a *App) openExternalURL(target string) {
+	if target == "" || a.openURL == nil {
+		return
+	}
+	if err := a.openURL(target); err != nil {
+		a.logf("open url %s: %v", target, err)
+		a.toastErr(a.t("toast.opFailed"), err)
+	}
+}
+
 // updateSettings 修改并保存设置，失败时提示"保存失败"。
 func (a *App) updateSettings(mutate func(*model.Settings)) {
 	if a.ctl == nil {

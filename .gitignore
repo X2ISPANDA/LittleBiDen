@@ -1,6 +1,7 @@
 # 构建输出
 /build/
 *.exe
+update.key
 *.syso
 *.test
 *.out

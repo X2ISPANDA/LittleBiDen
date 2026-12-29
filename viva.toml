@@ -1,7 +1,7 @@
 [app]
 name = "小壁登"
 id = "com.x2ispanda.littlebiden"
-version = "0.2.0"
+version = "0.3.0"
 executable = "littleBiden"
 package = "."
 icon = "assets/icon.png"

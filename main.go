@@ -21,6 +21,7 @@ import (
 	"github.com/X2ISPANDA/LittleBiDen/internal/source"
 	"github.com/X2ISPANDA/LittleBiDen/internal/store"
 	appui "github.com/X2ISPANDA/LittleBiDen/internal/ui"
+	"github.com/X2ISPANDA/LittleBiDen/internal/updater"
 	vapp "github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/app/iconpng"
 	"github.com/vivaui/viva/app/singleinstance"
@@ -34,7 +35,7 @@ var iconPNG []byte
 const (
 	// appID 是单实例标识，也是默认数据目录名（%APPDATA%\littleBiden）。
 	appID      = "littleBiden"
-	appVersion = "0.2.0"
+	appVersion = "0.3.0"
 	publisher  = "X2ISPANDA"
 
 	// iconLimit 是运行时保留的窗口/托盘图标边长（像素）；1024 的母图按面积缩小，
@@ -187,6 +188,24 @@ func run(args []string) int {
 	}
 	defer ctrl.Shutdown()
 
+	// 自动更新：读取 GitHub Releases 上带 Ed25519 签名的更新源，下载校验后
+	// 原地替换程序并重启。网络客户端复用 fetcher.Client 以支持系统代理。
+	var updaterSvc updater.Service
+	updMgr, uerr := updater.New(updater.Options{
+		Current:     appVersion,
+		AppID:       appID,
+		FeedURL:     updater.DefaultFeedURL,
+		HTTP:        fetcher.Client,
+		DownloadDir: filepath.Join(ctrl.DataDir(), "updates"),
+		Args:        append([]string(nil), args...),
+		Logf:        logger.Printf,
+	})
+	if uerr != nil {
+		logger.Printf("自动更新不可用: %v", uerr)
+	} else {
+		updaterSvc = updMgr
+	}
+
 	icon, ierr := loadWindowIcon()
 	if ierr != nil {
 		logger.Printf("窗口图标加载失败: %v", ierr)
@@ -201,22 +220,26 @@ func run(args []string) int {
 		invalidator := new(vapp.Invalidator)
 		delivery := new(vapp.Delivery)
 		a := appui.New(appui.Deps{
-			Controller: ctrl,
-			Platform:   plat,
-			Fetcher:    fetcher,
-			Delivery:   delivery,
-			Invalidate: invalidator.Invalidate,
-			Now:        time.Now,
-			Version:    appVersion,
-			Publisher:  publisher,
-			ExecPath:   os.Executable,
-			Logf:       logger.Printf,
+			Controller:       ctrl,
+			Platform:         plat,
+			Fetcher:          fetcher,
+			Delivery:         delivery,
+			Invalidate:       invalidator.Invalidate,
+			Now:              time.Now,
+			Version:          appVersion,
+			Publisher:        publisher,
+			ExecPath:         os.Executable,
+			Logf:             logger.Printf,
+			SystemAppearance: vapp.SystemAppearance,
+			OpenURL:          vapp.OpenURL,
+			Updater:          updaterSvc,
 		})
 		uiApp.Store(a)
 		if p := pending.Swap(0); p != 0 {
 			a.DeliverLaunch(p == 2)
 		}
 
+		var stopAppearanceWatch func()
 		window, werr := desktop.OpenWindow(application, vapp.Config{
 			Title:          a.TrayTooltip(),
 			Width:          1020,
@@ -228,6 +251,9 @@ func run(args []string) int {
 			Delivery:       delivery,
 			OnCloseRequest: func(allow func()) { a.RequestExit(allow) },
 			OnClosed: func() {
+				if stopAppearanceWatch != nil {
+					stopAppearanceWatch()
+				}
 				a.ShutdownUI()
 				ctrl.Shutdown()
 			},
@@ -236,6 +262,8 @@ func run(args []string) int {
 			uiApp.Store(nil)
 			return werr
 		}
+		// 外观跟随系统：Windows 的深浅色切换经设置变更消息通知到这里。
+		stopAppearanceWatch = vapp.WatchSystemAppearance(a.OnSystemAppearanceChanged)
 
 		// 最小化到托盘与退出：由确认退出对话框和再次启动请求调用。
 		a.SetActions(
@@ -290,6 +318,9 @@ func run(args []string) int {
 			logger.Printf("托盘图标不可用: %v", serr)
 		}
 		a.SetTrayAvailable(trayOK)
+
+		// 启动后在后台静默检查一次更新。
+		a.AutoCheckUpdates()
 
 		// 启动时最小化到托盘：仅当托盘可用，否则窗口保持可见。
 		if trayOK && (opts.minimize || ctrl.Settings().MinimizeOnStartup) {

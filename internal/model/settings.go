@@ -4,8 +4,9 @@ import "time"
 
 // 主题、语言、取图模式与通知级别的合法取值。
 const (
-	ThemeDark  = "dark"
-	ThemeLight = "light"
+	ThemeSystem = "system"
+	ThemeDark   = "dark"
+	ThemeLight  = "light"
 
 	LangSystem = "system"
 	LangZhCN   = "zh-CN"
@@ -95,7 +96,7 @@ type Settings struct {
 func DefaultSettings() Settings {
 	return Settings{
 		SchemaVersion:    SchemaVersionV1,
-		Theme:            ThemeDark,
+		Theme:            ThemeSystem,
 		Language:         LangSystem,
 		AutoEnable:       false,
 		Interval:         DefaultInterval,
@@ -110,8 +111,10 @@ func (s *Settings) Normalize() {
 	if s.SchemaVersion <= 0 {
 		s.SchemaVersion = SchemaVersionV1
 	}
-	if s.Theme != ThemeDark && s.Theme != ThemeLight {
-		s.Theme = ThemeDark
+	switch s.Theme {
+	case ThemeSystem, ThemeDark, ThemeLight:
+	default:
+		s.Theme = ThemeSystem
 	}
 	switch s.Language {
 	case LangSystem, LangZhCN, LangZhTW, LangEn:

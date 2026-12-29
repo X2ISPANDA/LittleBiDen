@@ -965,7 +965,7 @@ func TestUpdateSettingsResetAndPersist(t *testing.T) {
 	if err := ctrl.UpdateSettings(func(s *model.Settings) error { s.Theme = model.ThemeLight; return boom }); err != boom {
 		t.Errorf("mutate error not returned: %v", err)
 	}
-	if ctrl.Settings().Theme != model.ThemeDark {
+	if ctrl.Settings().Theme != model.ThemeSystem {
 		t.Errorf("settings changed despite mutate error")
 	}
 	if len(eventsOf[SettingsChanged](env.snapshot())) != 0 {
@@ -1015,7 +1015,7 @@ func TestUpdateSettingsResetAndPersist(t *testing.T) {
 		s.CacheCleanupDays = -1
 	})
 	got := ctrl.Settings()
-	if got.Theme != model.ThemeDark || got.Language != model.LangSystem || got.Interval != model.DefaultInterval ||
+	if got.Theme != model.ThemeSystem || got.Language != model.LangSystem || got.Interval != model.DefaultInterval ||
 		got.SourceMode != model.ModeSelected || got.AutoChangeNotify != model.NotifyErrors || got.CacheCleanupDays != model.DefaultCacheCleanupDays {
 		t.Errorf("normalize failed: %+v", got)
 	}
@@ -1050,7 +1050,7 @@ func TestUpdateSettingsResetAndPersist(t *testing.T) {
 		t.Errorf("ResetSettings must emit SettingsChanged")
 	}
 	sw, _ = store.New(env.dir).LoadSettings()
-	if sw.Theme != model.ThemeDark || sw.LastWallpaper != img {
+	if sw.Theme != model.ThemeSystem || sw.LastWallpaper != img {
 		t.Errorf("reset not persisted: %+v", sw)
 	}
 }

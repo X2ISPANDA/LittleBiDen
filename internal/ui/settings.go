@@ -12,6 +12,9 @@ import (
 	"github.com/vivaui/viva/ui"
 )
 
+// sourcePackDocURL 是主仓库中的源包格式说明文档。
+const sourcePackDocURL = "https://github.com/X2ISPANDA/LittleBiDen/blob/main/docs/source-pack-format.md"
+
 func (a *App) settingsTab() {
 	ui.Scroll().Grow(1).Scrollbars().Children(func() {
 		ui.Column().FillWidth().Gap(16).Children(func() {
@@ -20,7 +23,9 @@ func (a *App) settingsTab() {
 			a.startupCard()
 			a.pathsCard()
 			a.appearanceCard()
+			a.languageCard()
 			a.dataCard()
+			a.updateCard()
 			a.aboutCard()
 		})
 	})
@@ -56,6 +61,9 @@ func (a *App) subCard() {
 			a.updateSettings(func(st *model.Settings) { st.ShowNSFW = nsfw })
 		}
 		ui.Wrap(a.t("settings.sub.footerHint")).Muted().OverflowWrap(ui.OverflowWrapAnywhere)
+		if ui.Button(a.t("settings.sub.footerDocLink")).Link().TextStart().Clicked() {
+			a.openExternalURL(sourcePackDocURL)
+		}
 	})
 }
 
@@ -227,14 +235,24 @@ func (a *App) pathsCard() {
 func (a *App) appearanceCard() {
 	a.card(a.t("settings.appearance.title"), func() {
 		th := a.st.Theme
-		if ui.Choice(&th, []string{model.ThemeDark, model.ThemeLight}, func(v string) string {
-			if v == model.ThemeLight {
+		if ui.Choice(&th, []string{model.ThemeSystem, model.ThemeDark, model.ThemeLight}, func(v string) string {
+			switch v {
+			case model.ThemeSystem:
+				return a.t("settings.appearance.themeSystem")
+			case model.ThemeLight:
 				return a.t("settings.appearance.themeLight")
+			default:
+				return a.t("settings.appearance.themeDark")
 			}
-			return a.t("settings.appearance.themeDark")
 		}).Label(a.t("settings.appearance.theme")).Changed() {
 			a.updateSettings(func(st *model.Settings) { st.Theme = th })
 		}
+		ui.Wrap(a.t("settings.appearance.themeDesc")).Muted().OverflowWrap(ui.OverflowWrapAnywhere)
+	})
+}
+
+func (a *App) languageCard() {
+	a.card(a.t("settings.language.title"), func() {
 		lv := a.st.Language
 		if ui.Select(&lv, []string{model.LangSystem, model.LangZhCN, model.LangZhTW, model.LangEn}, func(v string) string {
 			if v == model.LangSystem {
@@ -244,6 +262,7 @@ func (a *App) appearanceCard() {
 		}).Label(a.t("settings.appearance.language")).Width(200).Changed() {
 			a.updateSettings(func(st *model.Settings) { st.Language = lv })
 		}
+		ui.Wrap(a.t("settings.language.desc")).Muted().OverflowWrap(ui.OverflowWrapAnywhere)
 	})
 }
 
@@ -291,6 +310,11 @@ func (a *App) aboutCard() {
 	a.card(a.t("settings.about.title"), func() {
 		ui.Text(a.t("app.name")).Bold()
 		ui.Text(a.t("settings.about.version", "v"+a.version)).Muted()
-		ui.Text(a.t("settings.about.publisher", a.publisher)).Muted()
+		ui.Row().Gap(8).Items(ui.Center).Children(func() {
+			ui.Text(a.t("settings.about.author")).Muted()
+			if ui.Button(a.publisher).Link().Clicked() {
+				a.openExternalURL("https://github.com/" + a.publisher)
+			}
+		})
 	})
 }

@@ -27,7 +27,7 @@ func TestMissingFilesReturnDefaultsWithoutWarnings(t *testing.T) {
 	if len(w) != 0 {
 		t.Fatalf("unexpected warnings: %v", w)
 	}
-	if st.Interval != model.DefaultInterval || st.Theme != model.ThemeDark || st.ShowNSFW || st.AutoEnable || st.AutoChangeNotify != model.NotifyErrors || st.SourceMode != model.ModeSelected {
+	if st.Interval != model.DefaultInterval || st.Theme != model.ThemeSystem || st.ShowNSFW || st.AutoEnable || st.AutoChangeNotify != model.NotifyErrors || st.SourceMode != model.ModeSelected {
 		t.Fatalf("unexpected defaults: %+v", st)
 	}
 	srcs, w := s.LoadSources()

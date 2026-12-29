@@ -11,17 +11,18 @@
   - **添加自定义源**：手动填写图片直链或 JSON API。
 - 数据默认保存在 `%APPDATA%\littleBiden\`，可用命令行参数 `--data-dir <路径>` 覆盖。
 
-> 未做代码签名，首次运行可能触发 Windows SmartScreen 提示（选择“更多信息 → 仍要运行”）。v0.1 不包含自动更新，也不读取旧版 WallpaperChanger 的数据。
+> 未做代码签名，首次运行可能触发 Windows SmartScreen 提示（选择“更多信息 → 仍要运行”）。v0.3.0 起内置自动更新：启动时静默检查 [Releases](https://github.com/X2ISPANDA/LittleBiDen/releases) 上带 Ed25519 签名的更新源，在“设置 → 软件更新”可手动检查、显示进度、取消并一键安装，安装完成后程序会自动替换并重启。v0.2.0 及更早版本没有更新器，需要手动下载一次 v0.3.0 或更新版本。不读取旧版 WallpaperChanger 的数据。
 
 ## 功能
 
 - 左侧导航的主页 / 收藏 / 设置；壁纸舞台与壁纸源卡片网格
 - 取图方式：选中源、按分组随机、全部随机；支持 `direct` 直链与 `json` 路径解析；GIF 动图作为动态壁纸在桌面图标下层持续播放（cover 缩放居中裁切、按帧延时循环，前台有全屏窗口时自动暂停，应用退出后回落静态首帧）；GIF 与 WebP 同时保留首帧转码的 JPEG 作为静态回退（兼容未原生支持 WebP 壁纸的系统）；收藏动态壁纸时保留原 GIF
 - 源包：导入本地源包文件、导出「我的源」为源包（保留 NSFW 标记）、订阅 GitHub 仓库或 raw 地址、官方源一键订阅（官方地址不可达时自动回退到 jsDelivr 镜像）
+- 自动更新：启动时静默检查新版本，发现后左侧导航显示提示；设置页“软件更新”卡片支持手动检查、下载并安装、取消，下载/解压/安装均有状态提示；更新源（`latest.json` + `.sig`）与更新包均经 Ed25519 签名、大小与 SHA-256 校验
 - 自动识别 Windows 系统代理（`HTTP_PROXY` / `HTTPS_PROXY` 环境变量优先）
 - 托盘「立即换一张」、定时自动更换、开机自启、单实例、失败时通知
 - 收藏夹管理、壁纸缓存目录与收藏目录设置
-- 简体中文 / 繁體中文 / English（可跟随系统），深色 / 浅色主题；NSFW 源默认隐藏，可在添加/编辑本地源或右键菜单中标记 NSFW，主页源区提示条可快速显示/隐藏
+- 简体中文 / 繁體中文 / English（可跟随系统语言），深色 / 浅色 / 跟随系统外观（默认跟随 Windows 深浅色实时切换）；NSFW 源默认隐藏，可在添加/编辑本地源或右键菜单中标记 NSFW，主页源区提示条可快速显示/隐藏
 
 ## 从源码构建
 
@@ -33,6 +34,8 @@ go test ./...            # 无窗口测试
 go tool viva build       # 发布构建 → build/littleBiden.exe
 go tool viva package --target windows --format zip   # 打包 Windows zip → build/
 ```
+
+发布新版本时，用 `go tool viva feed` 为更新包生成签名更新源 `latest.json` / `latest.json.sig`（Ed25519 私钥保存在仓库外，不入库），再将 zip、`latest.json`、`latest.json.sig` 一起上传到对应的 GitHub Release（非 prerelease）；更新检查地址固定为 <https://github.com/X2ISPANDA/LittleBiDen/releases/latest/download/latest.json>。
 
 ## 文档
 

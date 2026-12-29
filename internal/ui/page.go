@@ -14,6 +14,7 @@ import (
 	"github.com/X2ISPANDA/LittleBiDen/internal/model"
 	"github.com/X2ISPANDA/LittleBiDen/internal/platform"
 	"github.com/X2ISPANDA/LittleBiDen/internal/source"
+	"github.com/X2ISPANDA/LittleBiDen/internal/updater"
 	vapp "github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -50,6 +51,12 @@ type Deps struct {
 	Publisher  string
 	ExecPath   func() (string, error)
 	Logf       func(string, ...any)
+	// SystemAppearance 返回系统当前的外观（深色/浅色/未知），默认 vapp.SystemAppearance。
+	SystemAppearance func() vapp.Appearance
+	// OpenURL 在系统浏览器中打开外部链接，默认 vapp.OpenURL。
+	OpenURL func(string) error
+	// Updater 是自动更新服务；为 nil 时更新卡片只展示不可操作状态。
+	Updater updater.Service
 }
 
 type homeState struct {
@@ -88,6 +95,11 @@ type App struct {
 	version    string
 	publisher  string
 	actions    Actions
+
+	updater          updater.Service
+	openURL          func(string) error
+	systemAppearance func() vapp.Appearance
+	upd              updateState
 
 	trayAvailable bool
 	theme         gfx.Theme
@@ -143,6 +155,16 @@ func New(d Deps) *App {
 		publisher:  d.Publisher,
 		theme:      gfx.DarkTheme(),
 		lang:       i18n.ZhCN,
+
+		updater:          d.Updater,
+		openURL:          d.OpenURL,
+		systemAppearance: d.SystemAppearance,
+	}
+	if a.openURL == nil {
+		a.openURL = vapp.OpenURL
+	}
+	if a.systemAppearance == nil {
+		a.systemAppearance = vapp.SystemAppearance
 	}
 	if a.now == nil {
 		a.now = time.Now
@@ -273,6 +295,7 @@ func (a *App) ShutdownUI() {
 		a.dlg.test.cancel = nil
 	}
 	a.dlg.test.running = false
+	a.stopUpdate()
 }
 
 func (a *App) refreshAutostart() {
@@ -306,11 +329,46 @@ func (a *App) resetDrafts() {
 	a.daysDraft = strconv.Itoa(a.st.CacheCleanupDays)
 }
 
+// effectiveDark 报告当前生效的外观是否为深色：显式选择深色/浅色时按设置，
+// 跟随系统时读取系统外观（系统未表态时按深色处理）。
+func (a *App) effectiveDark() bool {
+	switch a.st.Theme {
+	case model.ThemeLight:
+		return false
+	case model.ThemeDark:
+		return true
+	}
+	if a.systemAppearance != nil && a.systemAppearance() == vapp.AppearanceLight {
+		return false
+	}
+	return true
+}
+
+// OnSystemAppearanceChanged 在系统深色/浅色切换时由 vapp.WatchSystemAppearance 调用
+// （事件循环线程）。只有外观设置为“跟随系统”时才需要切换主题并重绘。
+func (a *App) OnSystemAppearanceChanged() {
+	if a.st.Theme != model.ThemeSystem {
+		return
+	}
+	a.applyAppearance()
+	a.requestRedraw()
+}
+
 func (a *App) applyAppearance() {
-	if a.st.Theme == model.ThemeLight {
-		a.theme = gfx.LightTheme()
-	} else {
+	if a.effectiveDark() {
 		a.theme = gfx.DarkTheme()
+	} else {
+		a.theme = gfx.LightTheme()
+	}
+	// 让系统绘制的部分（窗口按钮、原生菜单与对话框）与当前主题一致；
+	// 跟随系统时交还给系统。
+	switch a.st.Theme {
+	case model.ThemeLight:
+		vapp.SetNativeAppearance(vapp.AppearanceLight)
+	case model.ThemeDark:
+		vapp.SetNativeAppearance(vapp.AppearanceDark)
+	default:
+		vapp.SetNativeAppearance(vapp.AppearanceUnknown)
 	}
 	sys := ""
 	if a.sysLang != nil {
@@ -556,13 +614,16 @@ func (a *App) navRail() {
 		ui.Column().Gap(0).PadSides(8, 6, 14, 6).Children(func() {
 			ui.Text(a.t("app.name")).FontSize(20).Bold()
 			ui.Text("v" + a.version).Muted().Small()
+			if a.upd.available != nil {
+				ui.Text(a.t("nav.updateAvailable", "v"+a.upd.available.Version)).Color(a.theme.Success).Small().Ellipsis()
+			}
 		})
 		a.navItem(TabHome, "home")
 		a.navItem(TabFavorites, "favorites")
 		a.navItem(TabSettings, "settings")
 		ui.Spacer()
 		themeLabel := a.t("app.theme.toLight")
-		if a.st.Theme == model.ThemeLight {
+		if !a.effectiveDark() {
 			themeLabel = a.t("app.theme.toDark")
 		}
 		row := ui.Row().
@@ -611,9 +672,13 @@ func (a *App) navItem(tab Tab, key string) {
 }
 
 func (a *App) toggleTheme() {
-	next := model.ThemeLight
-	if a.st.Theme == model.ThemeLight {
-		next = model.ThemeDark
+	if a.ctl == nil {
+		return
+	}
+	// 按当前生效的外观翻转：跟随系统且系统为深色时，第一次点击切到浅色。
+	next := model.ThemeDark
+	if a.effectiveDark() {
+		next = model.ThemeLight
 	}
 	if err := a.ctl.UpdateSettings(func(st *model.Settings) error {
 		st.Theme = next

@@ -135,9 +135,19 @@ type uiHarness struct {
 	app     *App
 	drv     *vapp.Driver
 	del     *vapp.Delivery
+
+	mu            sync.Mutex
+	sysAppearance vapp.Appearance
+	openedURLs    []string
 }
 
 func newUIHarness(t *testing.T, prep func(dir string)) *uiHarness {
+	return newUIHarnessWith(t, prep, nil)
+}
+
+// newUIHarnessWith 与 newUIHarness 相同，并允许在构造 App 前调整依赖
+// （注入更新服务替身等）。
+func newUIHarnessWith(t *testing.T, prep func(dir string), setup func(h *uiHarness, d *Deps)) *uiHarness {
 	t.Helper()
 	dir := t.TempDir()
 	if prep != nil {
@@ -156,7 +166,8 @@ func newUIHarness(t *testing.T, prep func(dir string)) *uiHarness {
 	// Invalidator.Invalidate 请求重绘，后台更新经 Delivery 投递并唤起重绘。
 	inv := new(vapp.Invalidator)
 	del := new(vapp.Delivery)
-	a := New(Deps{
+	h := &uiHarness{t: t, dir: dir, st: st, plat: plat, fetcher: fetcher, ctl: ctl, del: del, sysAppearance: vapp.AppearanceDark}
+	deps := Deps{
 		Controller: ctl,
 		Platform:   plat,
 		Fetcher:    fetcher,
@@ -168,7 +179,23 @@ func newUIHarness(t *testing.T, prep func(dir string)) *uiHarness {
 		Publisher:  "X2ISPANDA",
 		ExecPath:   func() (string, error) { return `C:\littleBiden.exe`, nil },
 		Logf:       func(string, ...any) {},
-	})
+		SystemAppearance: func() vapp.Appearance {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return h.sysAppearance
+		},
+		OpenURL: func(target string) error {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			h.openedURLs = append(h.openedURLs, target)
+			return nil
+		},
+	}
+	if setup != nil {
+		setup(h, &deps)
+	}
+	a := New(deps)
+	h.app = a
 	page := ui.NewPage(ui.PageConfig{View: a.Page, Theme: a.Theme()})
 	drv, err := vapp.NewDriver(desktop.Configure(page, vapp.Config{
 		Title:       a.TrayTooltip(),
@@ -183,13 +210,28 @@ func newUIHarness(t *testing.T, prep func(dir string)) *uiHarness {
 		ctl.Shutdown()
 		t.Fatalf("driver: %v", err)
 	}
-	h := &uiHarness{t: t, dir: dir, st: st, plat: plat, fetcher: fetcher, ctl: ctl, app: a, drv: drv, del: del}
+	h.drv = drv
 	t.Cleanup(func() {
 		a.ShutdownUI()
 		ctl.Shutdown()
 		drv.Close()
 	})
 	return h
+}
+
+// setSystemAppearance 模拟系统深色/浅色切换并通知界面。
+func (h *uiHarness) setSystemAppearance(app vapp.Appearance) {
+	h.mu.Lock()
+	h.sysAppearance = app
+	h.mu.Unlock()
+	h.app.OnSystemAppearanceChanged()
+	h.paint()
+}
+
+func (h *uiHarness) openedURLsSnapshot() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.openedURLs...)
 }
 
 func (h *uiHarness) paint() {
@@ -470,14 +512,14 @@ func TestTabsThemeAndLanguage(t *testing.T) {
 	h.clickOption("English")
 	h.wait("english applied", func() bool {
 		return h.app.st.Language == model.LangEn && h.hasHit("Home") && h.hasHit("Settings") && h.hasHit("Favorites") &&
-			h.hasText("Appearance & language") && h.hasHit("Switch to light theme") && h.hasHit("Language")
+			h.hasText("Appearance") && h.hasText("Dark") && h.hasHit("Switch to light theme") && h.hasHit("Language")
 	})
 	h.scrollTo("Language")
 	h.clickCombo("Language")
 	h.wait("language options shown again", func() bool { return h.hasOption("简体中文") })
 	h.clickOption("简体中文")
 	h.wait("chinese applied", func() bool {
-		return h.app.st.Language == model.LangZhCN && h.hasText("外观与语言") && h.hasHit("主页") && h.hasHit("设置") && h.hasHit("收藏")
+		return h.app.st.Language == model.LangZhCN && h.hasText("外观") && h.hasHit("主页") && h.hasHit("设置") && h.hasHit("收藏")
 	})
 
 	// 收藏页
