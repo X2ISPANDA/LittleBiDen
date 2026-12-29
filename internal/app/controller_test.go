@@ -49,8 +49,9 @@ func (e *testEnv) updateSettings(t *testing.T, fn func(*model.Settings)) {
 // newImageServer 启动一个测试服务器：
 //
 //	/api    → JSON {"data":{"url":"http://<host>/img.png"}}
-//	/img.png→ 640×360 PNG
+//	/img.png → 640×360 PNG
 //	/img.webp → 64×36 WebP
+//	/img.gif  → 64×36 两帧动图 GIF
 //	/other.png → 1080×1920 竖图 PNG
 //	/fail   → 500
 func newImageServer(t *testing.T) (*httptest.Server, string) {
@@ -58,6 +59,7 @@ func newImageServer(t *testing.T) (*httptest.Server, string) {
 	landscape := pngData(t, 640, 360)
 	portrait := pngData(t, 1080, 1920)
 	webp := webpData(t)
+	animGIF := gifData(t, 64, 36)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -70,6 +72,10 @@ func newImageServer(t *testing.T) (*httptest.Server, string) {
 	mux.HandleFunc("/img.webp", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/webp")
 		_, _ = w.Write(webp)
+	})
+	mux.HandleFunc("/img.gif", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/gif")
+		_, _ = w.Write(animGIF)
 	})
 	mux.HandleFunc("/other.png", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
@@ -523,6 +529,57 @@ func TestFetchPipelineTranscodesWebP(t *testing.T) {
 	}
 }
 
+// 动图 GIF 不能直接作为 Windows 桌面壁纸（系统只会停在首帧）：取图流水线应把
+// 首帧转成 JPEG 保存并设置，而不是把 .gif 原样交给系统。
+func TestFetchPipelineTranscodesGIFToStaticJPEG(t *testing.T) {
+	env := newEnv(t)
+	ctrl := env.ctrl
+	_, base := newImageServer(t)
+	src := env.addLocal("GIF源", base+"/img.gif", model.MethodDirect, "", "测试")
+	env.updateSettings(t, func(s *model.Settings) {
+		s.SourceMode = model.ModeSelected
+		s.SelectedSourceID = src.ID
+	})
+	ctrl.FetchNow()
+	done := env.waitDone(t, 1)
+	wp := done.Wallpaper
+	wantPath := filepath.Join(env.dir, "wallpapers", "wallpaper-20261229-100000.jpg")
+	if wp.Path != wantPath {
+		t.Fatalf("wallpaper path = %q, want %q", wp.Path, wantPath)
+	}
+	if wp.Width != 64 || wp.Height != 36 {
+		t.Errorf("dims = %dx%d, want 64x36", wp.Width, wp.Height)
+	}
+	data, err := os.ReadFile(wp.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := imagex.Probe(data)
+	if err != nil || info.Format != "jpeg" || info.Width != 64 || info.Height != 36 {
+		t.Fatalf("saved file is not a transcoded jpeg: info=%+v err=%v", info, err)
+	}
+	calls := env.plat.calls()
+	if len(calls) != 1 || calls[0].path != wp.Path || calls[0].w != 64 || calls[0].h != 36 {
+		t.Errorf("platform calls = %+v", calls)
+	}
+	if wp.Thumb == nil || wp.Thumb.Width != 64 || wp.Thumb.Height != 36 {
+		t.Errorf("thumbnail = %+v", wp.Thumb)
+	}
+}
+
+func TestNeedsStaticTranscode(t *testing.T) {
+	for _, f := range []string{"gif", "webp"} {
+		if !needsStaticTranscode(f) {
+			t.Errorf("needsStaticTranscode(%q) = false, want true", f)
+		}
+	}
+	for _, f := range []string{"jpeg", "png", ""} {
+		if needsStaticTranscode(f) {
+			t.Errorf("needsStaticTranscode(%q) = true, want false", f)
+		}
+	}
+}
+
 func TestFetchPipelinePortraitAndJSONError(t *testing.T) {
 	env := newEnv(t)
 	ctrl := env.ctrl
@@ -766,6 +823,85 @@ func TestSetWallpaperFromFile(t *testing.T) {
 		t.Errorf("platform failure must be returned")
 	}
 	if cur, _ := ctrl.CurrentWallpaper(); cur.Name != "收藏图" {
+		t.Errorf("current changed despite failure: %+v", cur)
+	}
+}
+
+// 收藏里的动图 GIF / WebP 设为壁纸时同样先取首帧转成 JPEG：转码文件写入壁纸目录，
+// 收藏原文件保持不变；平台设置失败时清理新生成的转码文件。
+func TestSetWallpaperFromFileTranscodesGIFAndWebP(t *testing.T) {
+	env := newEnv(t)
+	ctrl := env.ctrl
+	srcDir := t.TempDir()
+
+	gifPath := filepath.Join(srcDir, "fav.gif")
+	gifBytes := gifData(t, 48, 30)
+	if err := os.WriteFile(gifPath, gifBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctrl.SetWallpaperFromFile(gifPath, WallpaperMeta{Name: "动图收藏"}); err != nil {
+		t.Fatalf("SetWallpaperFromFile(gif): %v", err)
+	}
+	wantPath := filepath.Join(env.dir, "wallpapers", "wallpaper-20261229-100000.jpg")
+	dones := eventsOf[FetchDone](env.snapshot())
+	if len(dones) != 1 {
+		t.Fatalf("expected 1 FetchDone, got %s", describeEvents(env.snapshot()))
+	}
+	d := dones[0]
+	if d.Wallpaper.Path != wantPath || d.Wallpaper.Name != "动图收藏" || d.Wallpaper.Width != 48 || d.Wallpaper.Height != 30 || d.Wallpaper.Thumb == nil {
+		t.Errorf("FetchDone = %+v", d)
+	}
+	saved, err := os.ReadFile(wantPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, ierr := imagex.Probe(saved); ierr != nil || info.Format != "jpeg" || info.Width != 48 || info.Height != 30 {
+		t.Fatalf("saved file is not a transcoded jpeg: info=%+v err=%v", info, ierr)
+	}
+	if orig, _ := os.ReadFile(gifPath); !bytes.Equal(orig, gifBytes) {
+		t.Errorf("favorite source gif was modified")
+	}
+	if cur, ok := ctrl.CurrentWallpaper(); !ok || cur.Path != wantPath {
+		t.Errorf("CurrentWallpaper = %+v ok=%v, want path %q", cur, ok, wantPath)
+	}
+	if sw := ctrl.Settings(); sw.LastWallpaper != wantPath {
+		t.Errorf("settings.LastWallpaper = %q, want %q", sw.LastWallpaper, wantPath)
+	}
+	calls := env.plat.calls()
+	if len(calls) != 1 || calls[0].path != wantPath || calls[0].w != 48 || calls[0].h != 30 {
+		t.Fatalf("platform calls = %+v", calls)
+	}
+
+	// WebP 收藏同样转码，不把 .webp 原样交给系统。
+	webpPath := filepath.Join(srcDir, "fav.webp")
+	if err := os.WriteFile(webpPath, webpData(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ctrl.SetWallpaperFromFile(webpPath, WallpaperMeta{Name: "WebP收藏"}); err != nil {
+		t.Fatalf("SetWallpaperFromFile(webp): %v", err)
+	}
+	webpWant := filepath.Join(env.dir, "wallpapers", "wallpaper-20261229-100000-2.jpg")
+	calls = env.plat.calls()
+	if len(calls) != 2 || calls[1].path != webpWant || calls[1].w != 64 || calls[1].h != 36 {
+		t.Fatalf("platform calls after webp = %+v, want %q", calls, webpWant)
+	}
+	webpSaved, err := os.ReadFile(webpWant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, ierr := imagex.Probe(webpSaved); ierr != nil || info.Format != "jpeg" {
+		t.Fatalf("saved webp is not a transcoded jpeg: info=%+v err=%v", info, ierr)
+	}
+
+	// 平台设置失败：返回错误并删除本次生成的转码文件，当前壁纸保持不变。
+	env.plat.setErr = errors.New("boom")
+	if err := ctrl.SetWallpaperFromFile(gifPath, WallpaperMeta{Name: "失败"}); err == nil {
+		t.Fatalf("platform failure must be returned")
+	}
+	if _, serr := os.Stat(filepath.Join(env.dir, "wallpapers", "wallpaper-20261229-100000-3.jpg")); !os.IsNotExist(serr) {
+		t.Errorf("transcoded file must be removed after platform failure, stat err = %v", serr)
+	}
+	if cur, _ := ctrl.CurrentWallpaper(); cur.Name != "WebP收藏" {
 		t.Errorf("current changed despite failure: %+v", cur)
 	}
 }

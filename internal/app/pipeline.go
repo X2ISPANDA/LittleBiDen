@@ -163,6 +163,13 @@ func (c *Controller) progress(job uint64, stage string, fraction float64, reason
 	return c.emitJob(job, FetchProgress{Job: job, Stage: stage, Fraction: fraction, Reason: reason})
 }
 
+// needsStaticTranscode 报告图片格式在设为桌面壁纸前是否需要转为静态 JPEG：
+// WebP 不保证所有系统都能直接用作壁纸；GIF 等动图会被 Windows 桌面壁纸停在
+// 首帧（或显示异常），而系统壁纸本身不支持播放动画，因此统一取首帧编码为 JPEG。
+func needsStaticTranscode(format string) bool {
+	return format == "webp" || format == "gif"
+}
+
 // pipeline 依次完成：解析源地址 → 下载图片 → 读取尺寸并生成预览 → 设置桌面壁纸。
 func (c *Controller) pipeline(ctx context.Context, job uint64, src model.Source, reason Reason) (Wallpaper, error) {
 	canceled := model.Err("canceled")
@@ -194,10 +201,10 @@ func (c *Controller) pipeline(ctx context.Context, job uint64, src model.Source,
 	}
 
 	// WebP 不保证能被 Windows 桌面壁纸直接使用（部分系统缺少 WebP 扩展），
-	// 保存前转为 JPEG；其余格式保持原始字节。
+	// GIF 会被 Windows 桌面壁纸停在首帧；两者在保存前都取首帧转为 JPEG。
 	data := dl.Data
 	format := imagex.DetectFormat(dl.Data, dl.ContentType)
-	if format == "webp" {
+	if needsStaticTranscode(format) {
 		jpg, jerr := imagex.ToJPEG(dl.Data)
 		if jerr != nil {
 			return Wallpaper{}, jerr
@@ -427,12 +434,34 @@ func (c *Controller) SetWallpaperFromFile(path string, meta WallpaperMeta) error
 	if err != nil {
 		return err
 	}
-	dec, err := c.plat.SetWallpaper(path, info.Width, info.Height)
+	// GIF/WebP 不能直接可靠地作为 Windows 桌面壁纸（GIF 会停在首帧）：先取首帧
+	// 转为 JPEG 写入壁纸目录，再设置转码后的文件；收藏里的原文件保持不变。
+	wallpaperPath := path
+	if needsStaticTranscode(imagex.DetectFormat(data, "")) {
+		jpg, jerr := imagex.ToJPEG(data)
+		if jerr != nil {
+			return jerr
+		}
+		c.mu.Lock()
+		dir := model.WallpaperDir(c.settings, c.st.Dir())
+		c.mu.Unlock()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return model.Err("dir_create_failed", dir).WithFallback("%v", err)
+		}
+		wallpaperPath = uniqueWallpaperPath(dir, c.now(), imagex.Ext("jpeg"))
+		if err := store.WriteFileAtomic(wallpaperPath, jpg, 0o644); err != nil {
+			return err
+		}
+	}
+	dec, err := c.plat.SetWallpaper(wallpaperPath, info.Width, info.Height)
 	if err != nil {
+		if wallpaperPath != path {
+			_ = os.Remove(wallpaperPath)
+		}
 		return err
 	}
 	wp := Wallpaper{
-		Path:      path,
+		Path:      wallpaperPath,
 		Name:      meta.Name,
 		Group:     meta.Group,
 		Width:     info.Width,

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"image/gif"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -359,6 +360,25 @@ func pngData(t *testing.T, w, h int) []byte {
 	}
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// gifData 构造一张 w×h、两帧的动图 GIF：首帧纯红、次帧纯蓝。
+func gifData(t *testing.T, w, h int) []byte {
+	t.Helper()
+	pal := color.Palette{color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255}}
+	first := image.NewPaletted(image.Rect(0, 0, w, h), pal)
+	second := image.NewPaletted(image.Rect(0, 0, w, h), pal)
+	for i := range second.Pix {
+		second.Pix[i] = 1
+	}
+	var buf bytes.Buffer
+	if err := gif.EncodeAll(&buf, &gif.GIF{
+		Image: []*image.Paletted{first, second},
+		Delay: []int{5, 5},
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()

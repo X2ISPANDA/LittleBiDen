@@ -251,6 +251,40 @@ func TestToJPEG(t *testing.T) {
 	}
 }
 
+// 动图 GIF 转 JPEG 只取首帧：首帧纯红、次帧纯蓝，转码结果应为红色。
+func TestToJPEGFromAnimatedGIFUsesFirstFrame(t *testing.T) {
+	pal := color.Palette{color.RGBA{R: 255, A: 255}, color.RGBA{B: 255, A: 255}}
+	first := image.NewPaletted(image.Rect(0, 0, 16, 12), pal)
+	second := image.NewPaletted(image.Rect(0, 0, 16, 12), pal)
+	for i := range second.Pix {
+		second.Pix[i] = 1
+	}
+	var buf bytes.Buffer
+	if err := gif.EncodeAll(&buf, &gif.GIF{
+		Image: []*image.Paletted{first, second},
+		Delay: []int{5, 5},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	jpg, err := ToJPEG(buf.Bytes())
+	if err != nil {
+		t.Fatalf("ToJPEG(gif): %v", err)
+	}
+	if got := DetectFormat(jpg, ""); got != "jpeg" {
+		t.Fatalf("transcoded format = %q, want jpeg", got)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(jpg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 16 || b.Dy() != 12 {
+		t.Fatalf("jpeg bounds = %v, want 16x12", b)
+	}
+	if r, g, b, _ := img.At(8, 6).RGBA(); r>>8 < 200 || g>>8 > 80 || b>>8 > 80 {
+		t.Errorf("pixel = r%d g%d b%d, want first frame red", r>>8, g>>8, b>>8)
+	}
+}
+
 func TestBitmapFromImageAndSolidColor(t *testing.T) {
 	img := SolidColor(200, 100, color.RGBA{R: 0, G: 255, B: 0, A: 255})
 	bm := BitmapFromImage(img, 50)
