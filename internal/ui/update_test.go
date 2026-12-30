@@ -284,7 +284,7 @@ func TestUpdateCardCheckStatesAndInstallFailure(t *testing.T) {
 	h.click("设置")
 	h.wait("settings shown", func() bool { return h.app.tab == TabSettings })
 	h.scrollTo("检查更新")
-	if !h.hasText("当前版本 v0.1.1") {
+	if !h.hasText("当前版本 v0.1.2") {
 		t.Fatalf("update card should show the current version\n%s", h.dump())
 	}
 

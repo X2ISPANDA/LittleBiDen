@@ -298,8 +298,11 @@ func TestManualAnimatedWallpaper(t *testing.T) {
 
 	// ---- Stop：销毁渲染窗口，桌面恢复静态壁纸 ----
 	ctrl.StopAnimatedWallpaper()
-	if hwnd := manualFindAnimWindow(); hwnd != 0 {
+	if isWindowHandle(hwnd) {
 		t.Fatalf("render window 0x%x still exists after Stop", hwnd)
+	}
+	if cur := manualFindAnimWindow(); cur == hwnd {
+		t.Fatalf("render window 0x%x still found after Stop", hwnd)
 	}
 	buf, ok := captureProgman(w, h)
 	if !ok {

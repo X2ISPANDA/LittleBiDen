@@ -17,8 +17,10 @@ import (
 // 动态壁纸（GIF）渲染层。
 //
 // 渲染窗口是一个无边框、不抢焦点、分层（WS_EX_LAYERED + 不透明 alpha）的子窗口：
-//   - Windows 11 24H2 等 raised desktop（Progman 带 WS_EX_NOREDIRECTIONBITMAP）：
-//     直接作为 Progman 的子窗口，并用 SetWindowPos 放到 SHELLDLL_DefView 之后（图标层下方）；
+//   - Windows 11 24H2 等 raised desktop（Progman 带 WS_EX_NOREDIRECTIONBITMAP，自身没有 GDI
+//     重定向表面）：先让 Explorer 在 Progman 内生成渲染壁纸的子 WorkerW，再把 Progman 作为父窗口、
+//     用 SetWindowPos 放到 SHELLDLL_DefView 之后（图标层下方、WorkerW 上方）；缺少这层 WorkerW
+//     时窗口虽然存在且逐帧绘制，但不会被桌面合成显示；
 //   - 经典布局（DefView 在 WorkerW 中）：挂到 DefView 容器下方的兄弟 WorkerW。
 //
 // 窗口只做 GDI 逐帧绘制（StretchDIBits，cover 居中裁切），帧数据由 imagex.DecodeGIFAnimation
@@ -33,6 +35,7 @@ var (
 	procSetDpiAwarenessCtx     = user32.NewProc("SetProcessDpiAwarenessContext")
 	procFindWindowExW          = user32.NewProc("FindWindowExW")
 	procEnumWindows            = user32.NewProc("EnumWindows")
+	procEnumChildWindowsAnim   = user32.NewProc("EnumChildWindows")
 	procSendMessageTimeoutAnim = user32.NewProc("SendMessageTimeoutW")
 	procGetWindowLongPtrAnim   = user32.NewProc("GetWindowLongPtrW")
 	procGetClientRectAnim      = user32.NewProc("GetClientRect")
@@ -99,6 +102,7 @@ const (
 
 	maNoActivateWin = 3
 	lwaAlpha        = 2
+	hwndBottom      = 1
 	swpNoSize       = 0x0001
 	swpNoMove       = 0x0002
 	swpNoZOrder     = 0x0004
@@ -125,6 +129,7 @@ var (
 	animClassAtom    uintptr
 	animState        atomic.Pointer[animator]
 	animEnumFound    atomic.Uintptr
+	animChildLast    atomic.Uintptr
 	// animPauseCheck 判断是否应暂停动画推进；正常情况下就是 shouldPauseAnim（manual 测试可替换）。
 	animPauseCheck = shouldPauseAnim
 )
@@ -216,6 +221,7 @@ type animator struct {
 	host            uintptr
 	containerIsHost bool
 	defView         uintptr
+	workerW         uintptr
 	anim            *imagex.Animation
 	frame           int
 	loopsLeft       int
@@ -387,6 +393,7 @@ func (a *animator) stopRender() {
 	}
 	a.host = 0
 	a.defView = 0
+	a.workerW = 0
 	a.containerIsHost = false
 	a.winW, a.winH = 0, 0
 }
@@ -396,7 +403,7 @@ func (a *animator) attach() error {
 	if err := ensureAnimClass(); err != nil {
 		return err
 	}
-	host, containerIsHost, defView, err := findWallpaperHost()
+	host, containerIsHost, defView, workerW, err := findWallpaperHost()
 	if err != nil {
 		return err
 	}
@@ -423,14 +430,22 @@ func (a *animator) attach() error {
 	a.host = host
 	a.containerIsHost = containerIsHost
 	a.defView = defView
+	a.workerW = workerW
 	a.winW, a.winH = w, h
 	if r, _, lerr := procSetLayeredWindowAttr.Call(hwnd, 0, 255, lwaAlpha); r == 0 {
 		a.stopRender()
 		return model.Err("animated_wallpaper_failed", "SetLayeredWindowAttributes: "+lerr.Error())
 	}
 	if containerIsHost && defView != 0 {
-		// 与桌面图标层同属一个父窗口时，放到 SHELLDLL_DefView 后面（Z 序下方）。
-		procSetWindowPosAnim.Call(hwnd, defView, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoActivate)
+		// 与桌面图标层同属一个父窗口时，放到 SHELLDLL_DefView 后面（Z 序下方）；
+		// raised desktop 下这也会把渲染窗口放到壁纸 WorkerW 之上。
+		if r, _, werr := procSetWindowPosAnim.Call(hwnd, defView, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoActivate); r == 0 {
+			a.stopRender()
+			return model.Err("animated_wallpaper_failed", "SetWindowPos: "+werr.Error())
+		}
+	}
+	if workerW != 0 {
+		ensureWorkerWZOrder(host, workerW)
 	}
 	return nil
 }
@@ -491,6 +506,7 @@ func (a *animator) onWindowGone(hwnd uintptr) {
 	a.hwnd = 0
 	a.host = 0
 	a.defView = 0
+	a.workerW = 0
 	a.containerIsHost = false
 	a.winW, a.winH = 0, 0
 	if a.anim != nil {
@@ -738,17 +754,21 @@ func animWndProc(hwnd, umsg, wparam, lparam uintptr) uintptr {
 }
 
 // findWallpaperHost 定位桌面壁纸层宿主窗口：
-// 返回 host（渲染窗口父窗口）、containerIsHost（host 是否同时是 DefView 的直接父窗口，需要把自己放到 DefView 下方）以及 DefView。
-func findWallpaperHost() (host uintptr, containerIsHost bool, defView uintptr, err error) {
+// 返回 host（渲染窗口父窗口）、containerIsHost（host 是否同时是 DefView 的直接父窗口，需要把自己放到 DefView 下方）、DefView，
+// 以及 raised desktop 下用于保持最底层的壁纸 WorkerW（其余布局为 0）。
+func findWallpaperHost() (host uintptr, containerIsHost bool, defView, workerW uintptr, err error) {
 	progman, _, _ := procFindWindowW.Call(uintptr(unsafe.Pointer(progmanClassPtr)), 0)
 	if progman == 0 {
-		return 0, false, 0, model.Err("animated_wallpaper_failed", "Progman window not found")
+		return 0, false, 0, 0, model.Err("animated_wallpaper_failed", "Progman window not found")
 	}
-	// Windows 11 24H2+ raised desktop：Progman 带 WS_EX_NOREDIRECTIONBITMAP，DefView 为其直接子窗口。
+	// Windows 11 24H2+ raised desktop：Progman 带 WS_EX_NOREDIRECTIONBITMAP（自身没有 GDI 重定向表面），
+	// DefView 是带 WS_EX_LAYERED 的直接子窗口。必须让 Explorer 在 Progman 内生成渲染壁纸的子 WorkerW，
+	// 再把渲染窗口放到 DefView 之下、WorkerW 之上才会被桌面合成显示；否则窗口存在且在逐帧绘制，但桌面上看不到。
 	ex, _, _ := procGetWindowLongPtrAnim.Call(progman, gwlExStyle)
 	if ex&wsExNoRedirection != 0 {
+		workerW = ensureRaisedWorkerW(progman)
 		if dv := findWindowEx(progman, 0, "SHELLDLL_DefView"); dv != 0 {
-			return progman, true, dv, nil
+			return progman, true, dv, workerW, nil
 		}
 	}
 	// 经典布局：请求 Explorer 生成壁纸 WorkerW。
@@ -757,20 +777,54 @@ func findWallpaperHost() (host uintptr, containerIsHost bool, defView uintptr, e
 	if container != 0 && container != progman {
 		// 经典布局：包含 DefView 的顶层窗口下方紧邻的 WorkerW 才是壁纸宿主。
 		if beside := findWindowEx(0, container, "WorkerW"); beside != 0 {
-			return beside, false, 0, nil
+			return beside, false, 0, 0, nil
 		}
 	}
 	if dv := findWindowEx(progman, 0, "SHELLDLL_DefView"); dv != 0 {
 		// DefView 留在 Progman（含 24H2 未带 NOREDIRECTIONBITMAP 的兼容路径）。
-		return progman, true, dv, nil
+		return progman, true, dv, 0, nil
 	}
 	if container != 0 {
 		// 兜底：直接挂到 DefView 容器下方，至少不遮挡图标。
 		if dv := findWindowEx(container, 0, "SHELLDLL_DefView"); dv != 0 {
-			return container, true, dv, nil
+			return container, true, dv, 0, nil
 		}
 	}
-	return 0, false, 0, model.Err("animated_wallpaper_failed", "desktop DefView window not found")
+	return 0, false, 0, 0, model.Err("animated_wallpaper_failed", "desktop DefView window not found")
+}
+
+// ensureRaisedWorkerW 确保 raised desktop 下 Progman 拥有渲染壁纸的子 WorkerW，并返回它。
+func ensureRaisedWorkerW(progman uintptr) uintptr {
+	if w := findWindowEx(progman, 0, "WorkerW"); w != 0 {
+		return w
+	}
+	var res uintptr
+	procSendMessageTimeoutAnim.Call(progman, 0x052C, 0xD, 0x1, smtoAbortIfHung, 1000, uintptr(unsafe.Pointer(&res)))
+	if w := findWindowEx(progman, 0, "WorkerW"); w != 0 {
+		return w
+	}
+	procSendMessageTimeoutAnim.Call(progman, 0x052C, 0, 0, smtoAbortIfHung, 1000, uintptr(unsafe.Pointer(&res)))
+	return findWindowEx(progman, 0, "WorkerW")
+}
+
+// ensureWorkerWZOrder 保持壁纸 WorkerW 位于 Progman 子窗口 Z 序最底层，避免盖住渲染窗口。
+func ensureWorkerWZOrder(progman, workerW uintptr) {
+	if progman == 0 || workerW == 0 || lastChildWindow(progman) == workerW {
+		return
+	}
+	procSetWindowPosAnim.Call(workerW, hwndBottom, 0, 0, 0, 0, swpNoSize|swpNoMove|swpNoActivate)
+}
+
+var animChildEnumCallback = syscall.NewCallback(func(hwnd, _ uintptr) uintptr {
+	animChildLast.Store(hwnd)
+	return 1
+})
+
+// lastChildWindow 返回 parent 的最后一个后代窗口（Z 序最底层）。
+func lastChildWindow(parent uintptr) uintptr {
+	animChildLast.Store(0)
+	procEnumChildWindowsAnim.Call(animChildEnumCallback, parent, 0)
+	return animChildLast.Load()
 }
 
 func triggerWallpaperWorker(progman uintptr) {
