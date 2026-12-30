@@ -105,6 +105,7 @@ var zhTW = Catalog{
 	"settings.sub.title":                  "桌布來源訂閱",
 	"settings.sub.official":               "一鍵訂閱官方來源",
 	"settings.sub.officialDesc":           "官方來源倉庫：{0}。訂閱後可隨時重新整理或刪除，刪除後不會自動恢復。",
+	"settings.sub.copyRepo":               "複製倉庫位址",
 	"settings.sub.officialSubscribed":     "已訂閱官方來源",
 	"settings.sub.addLabel":               "訂閱位址",
 	"settings.sub.addPlaceholder":         "貼上來源包 raw 位址或 GitHub 儲存庫位址",

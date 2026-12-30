@@ -4,14 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/X2ISPANDA/LittleBiDen/internal/model"
+	"github.com/X2ISPANDA/LittleBiDen/internal/pack"
 	"github.com/X2ISPANDA/LittleBiDen/internal/updater"
 	vapp "github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/update"
 )
 
@@ -220,6 +223,52 @@ func TestSettingsLinksForDocAndAuthor(t *testing.T) {
 	})
 }
 
+func TestSettingsCopyOfficialRepoURLAndSelectableText(t *testing.T) {
+	h := newUIHarness(t, nil)
+	h.click("设置")
+	h.wait("settings shown", func() bool { return h.app.tab == TabSettings })
+	if !h.hasText(pack.OfficialRepoURL) {
+		t.Fatalf("subscription card should show the official repository URL\n%s", h.dump())
+	}
+
+	// 一键复制按钮：把官方源仓库地址写入剪贴板并给出提示。
+	h.drv.SetClipboard("")
+	h.click("复制仓库地址")
+	if got := h.drv.Clipboard(); got != pack.OfficialRepoURL {
+		t.Fatalf("clipboard after copy button = %q, want %q", got, pack.OfficialRepoURL)
+	}
+	h.wait("copied toast shown", func() bool { return h.hasText("已复制到剪贴板") })
+
+	// 设置页的非控件文字可通过 TextSelectionArea 选中并复制。
+	var target *gfx.Text
+	for i := range h.drv.Snapshot().Texts {
+		tx := h.drv.Snapshot().Texts[i]
+		if strings.Contains(tx.Value, "官方源仓库") && tx.Bounds.Width > 0 && tx.Bounds.Height > 0 {
+			target = &tx
+			break
+		}
+	}
+	if target == nil {
+		t.Fatalf("official repository description text not painted\n%s", h.dump())
+	}
+	if err := h.drv.Click(target.Bounds.X+target.Bounds.Width/2, target.Bounds.Y+target.Bounds.Height/2); err != nil {
+		t.Fatalf("click selectable description: %v", err)
+	}
+	h.paint()
+	if handled, err := h.drv.ShortcutChord(keymap.Primary, 'a'); err != nil || !handled {
+		t.Fatalf("select all in settings area: handled=%v err=%v", handled, err)
+	}
+	h.paint()
+	h.drv.SetClipboard("")
+	if handled, err := h.drv.ShortcutChord(keymap.Primary, 'c'); err != nil || !handled {
+		t.Fatalf("copy selection in settings area: handled=%v err=%v", handled, err)
+	}
+	h.paint()
+	if got := h.drv.Clipboard(); !strings.Contains(got, pack.OfficialRepoURL) {
+		t.Fatalf("copied settings text = %q, want it to contain %q", got, pack.OfficialRepoURL)
+	}
+}
+
 func TestUpdateCardCheckStatesAndInstallFailure(t *testing.T) {
 	fake := &uiFakeUpdater{}
 	gate := make(chan struct{})
@@ -235,7 +284,7 @@ func TestUpdateCardCheckStatesAndInstallFailure(t *testing.T) {
 	h.click("设置")
 	h.wait("settings shown", func() bool { return h.app.tab == TabSettings })
 	h.scrollTo("检查更新")
-	if !h.hasText("当前版本 v0.1.0") {
+	if !h.hasText("当前版本 v0.1.1") {
 		t.Fatalf("update card should show the current version\n%s", h.dump())
 	}
 

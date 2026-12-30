@@ -69,6 +69,8 @@ type settingsState struct {
 	subInput      string
 	subBusy       bool
 	subRefreshing map[string]bool
+	// textSel 让设置页的说明文字可被鼠标选中并复制（含官方源仓库地址等）。
+	textSel ui.TextSelectionState
 }
 
 type favState struct {
@@ -182,7 +184,7 @@ func New(d Deps) *App {
 		a.fetcher = source.NewFetcher()
 	}
 	if a.version == "" {
-		a.version = "0.1.0"
+		a.version = "0.1.1"
 	}
 	if a.publisher == "" {
 		a.publisher = "X2ISPANDA"

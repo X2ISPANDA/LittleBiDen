@@ -105,6 +105,7 @@ var en = Catalog{
 	"settings.sub.title":                  "Source subscriptions",
 	"settings.sub.official":               "Subscribe to official source",
 	"settings.sub.officialDesc":           "Official source repository: {0}. You can refresh or delete it at any time; deleting it does not restore it automatically.",
+	"settings.sub.copyRepo":               "Copy repository URL",
 	"settings.sub.officialSubscribed":     "Official source subscribed",
 	"settings.sub.addLabel":               "Subscription URL",
 	"settings.sub.addPlaceholder":         "Paste a pack raw URL or a GitHub repository URL",

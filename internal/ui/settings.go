@@ -18,7 +18,7 @@ const sourcePackDocURL = "https://github.com/X2ISPANDA/LittleBiDen/blob/main/doc
 
 func (a *App) settingsTab() {
 	ui.Scroll().Grow(1).Scrollbars().Children(func() {
-		ui.Column().FillWidth().Gap(16).Children(func() {
+		ui.TextSelectionArea(&a.set.textSel).FillWidth().Gap(16).Children(func() {
 			a.subCard()
 			a.autoCard()
 			a.startupCard()
@@ -41,6 +41,13 @@ func (a *App) subCard() {
 			a.ctl.AddSubscriptionAsync(pack.OfficialRawURL)
 		}
 		ui.Wrap(a.t("settings.sub.officialDesc", pack.OfficialRepoURL)).Muted().OverflowWrap(ui.OverflowWrapAnywhere)
+		if ui.Button(a.t("settings.sub.copyRepo")).Link().TextStart().Clicked() {
+			if err := ui.SetClipboardText(pack.OfficialRepoURL); err != nil {
+				a.toastErr(a.t("toast.opFailed"), err)
+			} else {
+				a.toast(a.t("toast.copied"), "", ui.ToastSuccess)
+			}
+		}
 		ui.Row().Gap(8).Items(ui.End).Children(func() {
 			ui.TextField(&a.set.subInput, a.t("settings.sub.addLabel"), a.t("settings.sub.addPlaceholder")).Grow(1)
 			if ui.Button(a.t("settings.sub.addButton")).Disabled(strings.TrimSpace(a.set.subInput) == "" || a.set.subBusy).Clicked() {

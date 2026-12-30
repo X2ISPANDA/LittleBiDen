@@ -105,6 +105,7 @@ var zhCN = Catalog{
 	"settings.sub.title":                  "壁纸源订阅",
 	"settings.sub.official":               "一键订阅官方源",
 	"settings.sub.officialDesc":           "官方源仓库：{0}。订阅后可随时刷新或删除，删除后不会自动恢复。",
+	"settings.sub.copyRepo":               "复制仓库地址",
 	"settings.sub.officialSubscribed":     "已订阅官方源",
 	"settings.sub.addLabel":               "订阅地址",
 	"settings.sub.addPlaceholder":         "粘贴源包 raw 地址或 GitHub 仓库地址",
