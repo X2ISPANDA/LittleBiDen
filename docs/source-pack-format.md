@@ -1,6 +1,6 @@
 # 源包规范（Source Pack v1）
 
-> 适用软件：小壁登（LittleBiDen）v0.1.3（`schema_version: 1`）
+> 适用软件：小壁登（LittleBiDen）v0.1.4（`schema_version: 1`）
 > 配套 JSON Schema：[`source-pack.schema.json`](source-pack.schema.json)（JSON Schema 2020-12）
 > 总体需求与设计见 [`功能文档与新项目结构大纲.md`](功能文档与新项目结构大纲.md) 第 7.6 节
 

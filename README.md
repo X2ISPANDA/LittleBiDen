@@ -28,7 +28,7 @@
 
 ## 从源码构建
 
-需要 Go 1.27+ 与 viva v0.7.1（通过 `go tool viva` 使用）：
+需要 Go 1.27+ 与 viva v0.7.3（通过 `go tool viva` 使用）：
 
 ```sh
 go tool viva dev .       # 开发运行（热重载）
