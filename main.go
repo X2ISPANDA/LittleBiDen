@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -25,6 +26,7 @@ import (
 	vapp "github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/app/iconpng"
 	"github.com/vivaui/viva/app/singleinstance"
+	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/ui/desktop"
 )
@@ -35,7 +37,7 @@ var iconPNG []byte
 const (
 	// appID 是单实例标识，也是默认数据目录名（%APPDATA%\littleBiden）。
 	appID      = "littleBiden"
-	appVersion = "0.1.2"
+	appVersion = "0.1.3"
 	publisher  = "X2ISPANDA"
 
 	// iconLimit 是运行时保留的窗口/托盘图标边长（像素）；1024 的母图按面积缩小，
@@ -240,6 +242,13 @@ func run(args []string) int {
 		}
 
 		var stopAppearanceWatch func()
+		// 启动后是否直接驻留托盘：命令行 --minimize（开机自启）或设置项。
+		wantHidden := opts.minimize || ctrl.Settings().MinimizeOnStartup
+		if wantHidden {
+			// viva 创建窗口后一定会先显示并激活；在创建前装好线程级钩子，
+			// 在 viva 画出第一帧之前用 DWM cloak 罩住主窗口，不再闪一下窗口。
+			win.ArmHiddenStart()
+		}
 		window, werr := desktop.OpenWindow(application, vapp.Config{
 			Title:          a.TrayTooltip(),
 			Width:          1020,
@@ -258,12 +267,24 @@ func run(args []string) int {
 				ctrl.Shutdown()
 			},
 		}, ui.PageConfig{View: a.Page, Theme: a.Theme()})
+		cloaked := win.DisarmHiddenStart()
 		if werr != nil {
+			win.ReleaseMainWindowCloak()
 			uiApp.Store(nil)
 			return werr
 		}
 		// 外观跟随系统：Windows 的深浅色切换经设置变更消息通知到这里。
 		stopAppearanceWatch = vapp.WatchSystemAppearance(a.OnSystemAppearanceChanged)
+
+		// showMain 统一显示/激活主窗口：先解除启动时的 DWM cloak（若还在），
+		// 再让 viva 恢复并置前窗口；后台时请求系统提醒。
+		showMain := func() {
+			win.ReleaseMainWindowCloak()
+			window.Show()
+			if aerr := window.RequestAttention(); aerr != nil && !errors.Is(aerr, vapp.ErrUnsupported) {
+				logger.Printf("请求窗口注意失败: %v", aerr)
+			}
+		}
 
 		// 最小化到托盘与退出：由确认退出对话框和再次启动请求调用。
 		a.SetActions(
@@ -272,7 +293,7 @@ func run(args []string) int {
 				if _, nerr := application.ShowNotification(vapp.Notification{
 					Title: a.TrayTooltip(),
 					Body:  a.BackgroundNotice(),
-				}, vapp.NotificationEvents{OnActivate: window.Show}); nerr != nil {
+				}, vapp.NotificationEvents{OnActivate: showMain}); nerr != nil {
 					logger.Printf("托盘提示通知失败: %v", nerr)
 				}
 			},
@@ -280,29 +301,29 @@ func run(args []string) int {
 				ctrl.Shutdown()
 				application.Quit()
 			},
-			func() {
-				window.Show()
-				if aerr := window.RequestAttention(); aerr != nil && !errors.Is(aerr, vapp.ErrUnsupported) {
-					logger.Printf("请求窗口注意失败: %v", aerr)
-				}
-			},
+			showMain,
 		)
 
-		// 托盘图标：左键切换主窗口显示，右键菜单提供显示/隐藏/立即换一张/退出。
+		// 托盘图标：左键（单击或双击）始终显示并激活主窗口；窗口已经在屏幕上时
+		// 再点托盘图标会闪烁标题栏和任务栏按钮提醒窗口位置。右键菜单提供
+		// 显示/隐藏/立即换一张/退出。
 		_, serr := application.AddStatusItem(vapp.StatusItemConfig{
 			Tooltip: a.TrayTooltip(),
 			Icon:    icon.StatusIcon(32),
-			OnClick: func(vapp.StatusClick) {
-				if window.Hidden() {
-					window.Show()
-				} else {
-					window.Hide()
+			OnClick: func(click vapp.StatusClick) {
+				if click.Button != gfx.PointerButtonPrimary {
+					return
+				}
+				alreadyOnScreen := !window.Hidden() && !window.Minimized()
+				showMain()
+				if alreadyOnScreen {
+					win.FlashMainWindow()
 				}
 			},
 			Menu: func() []vapp.MenuItem {
 				show, hide, random, quit := a.TrayLabels()
 				return []vapp.MenuItem{
-					{Title: show, OnSelect: window.Show, Disabled: !window.Hidden()},
+					{Title: show, OnSelect: showMain, Disabled: !window.Hidden()},
 					{Title: hide, OnSelect: window.Hide, Disabled: window.Hidden()},
 					{Title: random, OnSelect: func() { ctrl.FetchRandom(core.ReasonTray) }},
 					{Separator: true},
@@ -323,19 +344,31 @@ func run(args []string) int {
 		a.AutoCheckUpdates()
 
 		// 启动时最小化到托盘：仅当托盘可用，否则窗口保持可见。
-		if trayOK && (opts.minimize || ctrl.Settings().MinimizeOnStartup) {
+		if trayOK && wantHidden {
 			window.Hide()
-			application.PostAfter(50*time.Millisecond, func() {
-				if !window.Hidden() {
-					return
-				}
-				if _, nerr := application.ShowNotification(vapp.Notification{
-					Title: a.TrayTooltip(),
-					Body:  a.BackgroundNotice(),
-				}, vapp.NotificationEvents{OnActivate: window.Show}); nerr != nil {
-					logger.Printf("后台运行通知失败: %v", nerr)
-				}
-			})
+			if cloaked {
+				// 等事件循环把 Hide 的隐藏消息处理完，再解除 DWM cloak；
+				// 此时窗口已经真正隐藏，解除后也不会出现在屏幕上。
+				application.PostAfter(200*time.Millisecond, win.ReleaseMainWindowCloak)
+			}
+			// 设置项“启动时最小化到托盘”是用户主动启动，提示一下已转入后台；
+			// 开机自启（--minimize）保持完全静默，不弹通知。
+			if !opts.minimize {
+				application.PostAfter(50*time.Millisecond, func() {
+					if !window.Hidden() {
+						return
+					}
+					if _, nerr := application.ShowNotification(vapp.Notification{
+						Title: a.TrayTooltip(),
+						Body:  a.BackgroundNotice(),
+					}, vapp.NotificationEvents{OnActivate: showMain}); nerr != nil {
+						logger.Printf("后台运行通知失败: %v", nerr)
+					}
+				})
+			}
+		} else if cloaked {
+			// 托盘不可用：主窗口保持可见，立即解除 cloak 让窗口显示出来。
+			win.ReleaseMainWindowCloak()
 		}
 		return nil
 	})
@@ -347,5 +380,8 @@ func run(args []string) int {
 }
 
 func main() {
+	// 隐藏启动守卫是线程级 Windows 钩子，必须与创建窗口在同一 OS 线程；
+	// 锁定主协程线程，保证 ArmHiddenStart 与 viva 的 OpenWindow 在同一线程。
+	runtime.LockOSThread()
 	os.Exit(run(os.Args[1:]))
 }

@@ -175,7 +175,7 @@ func newUIHarnessWith(t *testing.T, prep func(dir string), setup func(h *uiHarne
 		Invalidate: inv.Invalidate,
 		Now:        now,
 		SystemLang: func() string { return "zh-CN" },
-		Version:    "0.1.2",
+		Version:    "0.1.3",
 		Publisher:  "X2ISPANDA",
 		ExecPath:   func() (string, error) { return `C:\littleBiden.exe`, nil },
 		Logf:       func(string, ...any) {},

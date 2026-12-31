@@ -184,7 +184,7 @@ func New(d Deps) *App {
 		a.fetcher = source.NewFetcher()
 	}
 	if a.version == "" {
-		a.version = "0.1.2"
+		a.version = "0.1.3"
 	}
 	if a.publisher == "" {
 		a.publisher = "X2ISPANDA"
